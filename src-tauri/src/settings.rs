@@ -20,6 +20,92 @@ pub struct Settings {
     /// server's default subtitle track or `preferred_subtitle_language`.
     #[serde(default)]
     pub subtitles_default_off: bool,
+    #[serde(default)]
+    pub subtitle_appearance: SubtitleAppearance,
+}
+
+/// User overrides for how mpv renders subtitles, mapped directly onto mpv's
+/// own `sub-*` properties (see PlayerScreen's initialOptions). Exists
+/// because styled (ASS/SSA) subtitles embed their own font/size/position —
+/// which looks wrong often enough (tiny, huge, off-screen, clashing fonts)
+/// that users need a way to override it, not just a language picker.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubtitleAppearance {
+    /// Maps to mpv's `sub-ass-override`. "no" leaves styled (ASS/SSA)
+    /// subtitles exactly as authored; "force" overrides even an ASS
+    /// track's own font/size/color/position with the fields below
+    /// (mpv still renders the ASS track, just ignoring its style tags).
+    #[serde(default = "default_ass_override")]
+    pub ass_override: AssOverrideMode,
+    /// mpv `sub-font`. `None` leaves mpv's own default font.
+    #[serde(default)]
+    pub font_family: Option<String>,
+    /// mpv `sub-font-size` (pixels at a 720p reference height).
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
+    /// mpv `sub-scale` — a multiplier applied on top of font_size, and the
+    /// only one of these that still affects an ASS track when ass_override
+    /// is "no" (styled subs otherwise ignore font_size/color/etc. entirely).
+    #[serde(default = "default_scale")]
+    pub scale: f32,
+    /// mpv `sub-color`, as "#RRGGBB".
+    #[serde(default = "default_text_color")]
+    pub text_color: String,
+    /// mpv `sub-back-color`, as "#AARRGGBB" (background box behind the
+    /// text — alpha 00 means no box, matching most users' expectations
+    /// unless they specifically want a solid caption background).
+    #[serde(default = "default_background_color")]
+    pub background_color: String,
+    /// mpv `sub-bold`.
+    #[serde(default)]
+    pub bold: bool,
+    /// mpv `sub-pos` (0-100, vertical position as % of the frame height
+    /// measured from the top — 100 is mpv's own default, i.e. bottom).
+    #[serde(default = "default_vertical_position")]
+    pub vertical_position: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssOverrideMode {
+    No,
+    Yes,
+    Force,
+    Scale,
+}
+
+fn default_ass_override() -> AssOverrideMode {
+    AssOverrideMode::No
+}
+fn default_font_size() -> u32 {
+    55
+}
+fn default_scale() -> f32 {
+    1.0
+}
+fn default_text_color() -> String {
+    "#FFFFFF".to_string()
+}
+fn default_background_color() -> String {
+    "#00000000".to_string()
+}
+fn default_vertical_position() -> u8 {
+    100
+}
+
+impl Default for SubtitleAppearance {
+    fn default() -> Self {
+        SubtitleAppearance {
+            ass_override: default_ass_override(),
+            font_family: None,
+            font_size: default_font_size(),
+            scale: default_scale(),
+            text_color: default_text_color(),
+            background_color: default_background_color(),
+            bold: false,
+            vertical_position: default_vertical_position(),
+        }
+    }
 }
 
 fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {

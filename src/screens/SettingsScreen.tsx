@@ -2,7 +2,16 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { useAuth } from "../lib/AuthContext";
-import { getSettings, saveSettings, DEFAULT_SETTINGS, LANGUAGE_OPTIONS, type AppSettings } from "../lib/settingsStore";
+import {
+  getSettings,
+  saveSettings,
+  DEFAULT_SETTINGS,
+  LANGUAGE_OPTIONS,
+  FONT_FAMILY_OPTIONS,
+  type AppSettings,
+  type SubtitleAppearance,
+  type AssOverrideMode,
+} from "../lib/settingsStore";
 import Button from "../components/ui/Button";
 import AppShell from "../components/AppShell";
 
@@ -40,6 +49,31 @@ export default function SettingsScreen() {
     } catch {
       setSaveState("error");
     }
+  }
+
+  function persistAppearance(patch: Partial<SubtitleAppearance>) {
+    persist({ ...settings, subtitle_appearance: { ...settings.subtitle_appearance, ...patch } });
+  }
+
+  const appearance = settings.subtitle_appearance;
+  // background_color is stored/sent to mpv as "#AARRGGBB"; <input type="color">
+  // only handles "#RRGGBB", so alpha is edited as a separate 0-100 slider.
+  const backgroundHex = `#${appearance.background_color.slice(-6)}`;
+  const backgroundAlphaPercent = Math.round(
+    (parseInt(appearance.background_color.slice(1, 3) || "00", 16) / 255) * 100,
+  );
+
+  function setBackgroundHex(hex: string) {
+    const alphaHex = appearance.background_color.slice(1, 3) || "00";
+    persistAppearance({ background_color: `#${alphaHex}${hex.replace("#", "")}` });
+  }
+
+  function setBackgroundAlphaPercent(percent: number) {
+    const alphaHex = Math.round((percent / 100) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+    persistAppearance({ background_color: `#${alphaHex}${appearance.background_color.slice(-6)}` });
   }
 
   async function handleSwitchServer() {
@@ -117,10 +151,150 @@ export default function SettingsScreen() {
             />
             Always start playback with subtitles off
           </label>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Subtitle appearance</h2>
+          <p className="text-xs text-text-faint">
+            Styled subtitle tracks (ASS/SSA — common on anime releases) carry their own font, size,
+            color, and position baked into the file. These settings can override that styling instead
+            of just the language.
+          </p>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="ass-override" className="text-sm font-medium text-text-muted">
+              Styled (ASS/SSA) subtitle handling
+            </label>
+            <select
+              id="ass-override"
+              value={appearance.ass_override}
+              onChange={(e) => persistAppearance({ ass_override: e.currentTarget.value as AssOverrideMode })}
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+            >
+              <option value="no">Respect the subtitle's own styling (default)</option>
+              <option value="scale">Respect styling, but apply my font size/scale below</option>
+              <option value="yes">
+                Override font, size, and color below — but keep the subtitle's own on-screen positioning
+              </option>
+              <option value="force">
+                Override everything below, including position — most aggressive, best for broken/unreadable subtitles
+              </option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-font" className="text-sm font-medium text-text-muted">
+                Font
+              </label>
+              <input
+                id="sub-font"
+                list="sub-font-options"
+                value={appearance.font_family ?? ""}
+                onChange={(e) => persistAppearance({ font_family: e.currentTarget.value || null })}
+                placeholder="mpv default"
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+              />
+              <datalist id="sub-font-options">
+                {FONT_FAMILY_OPTIONS.map((font) => (
+                  <option key={font} value={font} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-size" className="text-sm font-medium text-text-muted">
+                Font size ({appearance.font_size}px)
+              </label>
+              <input
+                id="sub-size"
+                type="range"
+                min={20}
+                max={100}
+                value={appearance.font_size}
+                onChange={(e) => persistAppearance({ font_size: Number(e.currentTarget.value) })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-scale" className="text-sm font-medium text-text-muted">
+                Scale ({appearance.scale.toFixed(1)}×)
+              </label>
+              <input
+                id="sub-scale"
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={appearance.scale}
+                onChange={(e) => persistAppearance({ scale: Number(e.currentTarget.value) })}
+              />
+              <p className="text-xs text-text-faint">Also applies to styled subtitles mpv would otherwise leave alone.</p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-position" className="text-sm font-medium text-text-muted">
+                Vertical position ({appearance.vertical_position}%)
+              </label>
+              <input
+                id="sub-position"
+                type="range"
+                min={0}
+                max={100}
+                value={appearance.vertical_position}
+                onChange={(e) => persistAppearance({ vertical_position: Number(e.currentTarget.value) })}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-color" className="text-sm font-medium text-text-muted">
+                Text color
+              </label>
+              <input
+                id="sub-color"
+                type="color"
+                value={appearance.text_color}
+                onChange={(e) => persistAppearance({ text_color: e.currentTarget.value })}
+                className="h-9 w-full rounded-lg border border-border bg-surface"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-bg-color" className="text-sm font-medium text-text-muted">
+                Background box ({backgroundAlphaPercent}% opacity)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="sub-bg-color"
+                  type="color"
+                  value={backgroundHex}
+                  onChange={(e) => setBackgroundHex(e.currentTarget.value)}
+                  className="h-9 w-16 rounded-lg border border-border bg-surface"
+                />
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={backgroundAlphaPercent}
+                  onChange={(e) => setBackgroundAlphaPercent(Number(e.currentTarget.value))}
+                  className="flex-1"
+                />
+              </div>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm text-text">
+            <input
+              type="checkbox"
+              checked={appearance.bold}
+              onChange={(e) => persistAppearance({ bold: e.currentTarget.checked })}
+            />
+            Bold
+          </label>
 
           <p className="text-xs text-text-faint" aria-live="polite">
             {saveState === "saving" && "Saving…"}
-            {saveState === "saved" && "Saved."}
+            {saveState === "saved" && "Saved. Takes effect next time you start playback."}
             {saveState === "error" && "Couldn't save settings."}
           </p>
         </section>

@@ -1,17 +1,97 @@
 // Thin wrapper around the Rust-side app settings commands (src-tauri/src/settings.rs).
 import { invoke } from "@tauri-apps/api/core";
 
+/** Mirrors settings::AssOverrideMode — same lowercase values mpv's own sub-ass-override property expects. */
+export type AssOverrideMode = "no" | "yes" | "force" | "scale";
+
+export interface SubtitleAppearance {
+  ass_override: AssOverrideMode;
+  font_family: string | null;
+  font_size: number;
+  scale: number;
+  text_color: string;
+  background_color: string;
+  bold: boolean;
+  vertical_position: number;
+}
+
+export const DEFAULT_SUBTITLE_APPEARANCE: SubtitleAppearance = {
+  ass_override: "no",
+  font_family: null,
+  font_size: 55,
+  scale: 1,
+  text_color: "#FFFFFF",
+  background_color: "#00000000",
+  bold: false,
+  vertical_position: 100,
+};
+
 export interface AppSettings {
   preferred_audio_language: string | null;
   preferred_subtitle_language: string | null;
   subtitles_default_off: boolean;
+  subtitle_appearance: SubtitleAppearance;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   preferred_audio_language: null,
   preferred_subtitle_language: null,
   subtitles_default_off: false,
+  subtitle_appearance: DEFAULT_SUBTITLE_APPEARANCE,
 };
+
+/** Common system/bundled fonts likely to render acceptably via mpv's libass fallback. Free text is also allowed. */
+export const FONT_FAMILY_OPTIONS = [
+  "Arial",
+  "Helvetica",
+  "Verdana",
+  "Tahoma",
+  "Trebuchet MS",
+  "Georgia",
+  "Times New Roman",
+  "Comic Sans MS",
+  "Segoe UI",
+];
+
+/**
+ * Converts "#RRGGBB" / "#AARRGGBB" (as stored/edited via an <input type="color">
+ * plus a separate opacity, or typed directly) into mpv's own "#AARRGGBB"
+ * sub-color/sub-back-color property format. mpv wants alpha first; a plain
+ * 6-digit hex is treated as fully opaque.
+ */
+function toMpvColor(hex: string): string {
+  const clean = hex.replace("#", "");
+  if (clean.length === 8) return `#${clean}`;
+  if (clean.length === 6) return `#FF${clean}`;
+  return "#FFFFFFFF";
+}
+
+/**
+ * Builds the subset of mpv initialOptions that control subtitle rendering,
+ * from the user's saved SubtitleAppearance. Spread into PlayerScreen's own
+ * initialOptions alongside vo/hwdec/etc.
+ *
+ * sub-ass-override is the key switch: "no" leaves an ASS/SSA track's own
+ * embedded font/size/color/position exactly as authored (the other fields
+ * here still apply to plain-text subtitle formats like SRT, which have no
+ * styling of their own); "force" makes mpv render even an ASS track using
+ * these fields instead of its own style tags.
+ */
+export function buildSubtitleMpvOptions(appearance: SubtitleAppearance): Record<string, string | number | boolean> {
+  const options: Record<string, string | number | boolean> = {
+    "sub-ass-override": appearance.ass_override,
+    "sub-font-size": appearance.font_size,
+    "sub-scale": appearance.scale,
+    "sub-color": toMpvColor(appearance.text_color),
+    "sub-back-color": toMpvColor(appearance.background_color),
+    "sub-bold": appearance.bold,
+    "sub-pos": appearance.vertical_position,
+  };
+  if (appearance.font_family) {
+    options["sub-font"] = appearance.font_family;
+  }
+  return options;
+}
 
 export function getSettings(): Promise<AppSettings> {
   return invoke("get_settings");

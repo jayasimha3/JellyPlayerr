@@ -33,7 +33,7 @@ import {
   pickDefaultSubtitleIndex,
   type TrackMap,
 } from "../lib/trackSelection";
-import { getSettings, DEFAULT_SETTINGS, type AppSettings } from "../lib/settingsStore";
+import { getSettings, DEFAULT_SETTINGS, buildSubtitleMpvOptions, type AppSettings } from "../lib/settingsStore";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import "./PlayerScreen.css";
@@ -166,6 +166,7 @@ export default function PlayerScreen() {
             hwdec: "auto-safe",
             "keep-open": "yes",
             "force-window": "yes",
+            ...buildSubtitleMpvOptions(settings.subtitle_appearance),
           },
           observedProperties: OBSERVED,
         };
