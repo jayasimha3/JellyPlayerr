@@ -107,27 +107,40 @@ function describeSubtitleTrack(stream: MediaStream): string {
   return stream.DisplayTitle || stream.Title || stream.Language || `Subtitle ${stream.Index}`;
 }
 
+function firstMatchingLanguage(
+  streams: MediaStream[],
+  type: MediaStreamType,
+  preferredLanguages: Array<string | null | undefined>,
+): number | null {
+  for (const lang of preferredLanguages) {
+    if (!lang) continue;
+    const match = streams.find((s) => s.Type === type && s.Language === lang);
+    if (match?.Index != null) return match.Index;
+  }
+  return null;
+}
+
 /**
- * Picks which audio track to start playback with, in priority order:
- * an explicit pending selection (e.g. resuming a reload after a user pick),
- * then the server's own default track, then the user's preferred-language
- * setting (first track whose Language matches), then just the first option.
+ * Picks which audio track to start playback with, in priority order: an
+ * explicit pending selection (e.g. resuming a reload after a user pick),
+ * then the server's own default track, then the caller's preferred
+ * languages in the order given — e.g. [this app's local override, the
+ * Jellyfin account's AudioLanguagePreference] — then just the first option.
+ * Jellyfin itself doesn't apply AudioLanguagePreference to MediaSource's
+ * DefaultAudioStreamIndex server-side; every client (including this one)
+ * is expected to apply it itself, which is what this function is for.
  */
 export function pickDefaultAudioIndex(
   trackMap: TrackMap,
   pendingIndex: number | undefined,
   serverDefaultIndex: number | null | undefined,
-  preferredLanguage: string | null,
+  preferredLanguages: Array<string | null | undefined>,
   streams: MediaStream[],
 ): number | null {
   if (pendingIndex != null) return pendingIndex;
   if (serverDefaultIndex != null) return serverDefaultIndex;
-  if (preferredLanguage) {
-    const match = streams.find(
-      (s) => s.Type === MediaStreamType.Audio && s.Language === preferredLanguage,
-    );
-    if (match?.Index != null) return match.Index;
-  }
+  const match = firstMatchingLanguage(streams, MediaStreamType.Audio, preferredLanguages);
+  if (match != null) return match;
   return trackMap.audioOptions[0]?.index ?? null;
 }
 
@@ -141,19 +154,15 @@ export function pickDefaultAudioIndex(
 export function pickDefaultSubtitleIndex(
   pendingIndex: number | undefined,
   serverDefaultIndex: number | null | undefined,
-  preferredLanguage: string | null,
+  preferredLanguages: Array<string | null | undefined>,
   subtitlesDefaultOff: boolean,
   streams: MediaStream[],
 ): number | "off" {
   if (pendingIndex != null) return pendingIndex;
   if (subtitlesDefaultOff) return "off";
   if (serverDefaultIndex != null) return serverDefaultIndex;
-  if (preferredLanguage) {
-    const match = streams.find(
-      (s) => s.Type === MediaStreamType.Subtitle && s.Language === preferredLanguage,
-    );
-    if (match?.Index != null) return match.Index;
-  }
+  const match = firstMatchingLanguage(streams, MediaStreamType.Subtitle, preferredLanguages);
+  if (match != null) return match;
   return "off";
 }
 

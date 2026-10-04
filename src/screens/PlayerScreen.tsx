@@ -34,6 +34,7 @@ import {
   type TrackMap,
 } from "../lib/trackSelection";
 import { getSettings, DEFAULT_SETTINGS, buildSubtitleMpvOptions, type AppSettings } from "../lib/settingsStore";
+import { getUserConfiguration, SubtitlePlaybackMode, type UserConfiguration } from "../lib/jellyfinUserPrefs";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import "./PlayerScreen.css";
@@ -103,6 +104,10 @@ export default function PlayerScreen() {
   // this before resolving track defaults so a slow settings read can't race
   // the very first load.
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  // Same idea, for the Jellyfin account's own server-side preferences
+  // (UserConfiguration) — consulted as the fallback after this app's own
+  // local language override, see pickDefaultAudioIndex/pickDefaultSubtitleIndex.
+  const userConfigRef = useRef<UserConfiguration>({});
 
   const startTimeTicks = item?.UserData?.PlaybackPositionTicks ?? 0;
 
@@ -119,6 +124,7 @@ export default function PlayerScreen() {
         // reload — the ref already holds the last-read value by then.
         if (reloadToken === 0) {
           settingsRef.current = await getSettings().catch(() => DEFAULT_SETTINGS);
+          userConfigRef.current = await getUserConfiguration(session.api, session.userId).catch(() => ({}));
         }
         const detail = await getItemDetail(session.api, session.userId, itemId);
         if (cancelled) return;
@@ -141,18 +147,25 @@ export default function PlayerScreen() {
         setPlayMethod(resolved.playMethod);
         const streams = resolved.mediaSource.MediaStreams ?? [];
         const settings = settingsRef.current;
+        const userConfig = userConfigRef.current;
+        // This app's own local override takes priority over the Jellyfin
+        // account's own AudioLanguagePreference/SubtitleLanguagePreference
+        // when both are set — the account-level one is the fallback shared
+        // across every Jellyfin client, the local one is an explicit
+        // per-app override of it.
         const audioIndex = pickDefaultAudioIndex(
           map,
           pending.audioStreamIndex,
           resolved.mediaSource.DefaultAudioStreamIndex,
-          settings.preferred_audio_language,
+          [settings.preferred_audio_language, userConfig.AudioLanguagePreference],
           streams,
         );
+        const subtitlesOff = settings.subtitles_default_off || userConfig.SubtitleMode === SubtitlePlaybackMode.None;
         const subtitleIndex = pickDefaultSubtitleIndex(
           pending.subtitleStreamIndex,
           resolved.mediaSource.DefaultSubtitleStreamIndex,
-          settings.preferred_subtitle_language,
-          settings.subtitles_default_off,
+          [settings.preferred_subtitle_language, userConfig.SubtitleLanguagePreference],
+          subtitlesOff,
           streams,
         );
         setSelectedAudioIndex(audioIndex);
