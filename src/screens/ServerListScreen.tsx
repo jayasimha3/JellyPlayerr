@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Button from "../components/ui/Button";
+import Screen from "../components/ui/Screen";
 import { deleteServer, listServers, renameServer, type SavedServer } from "../lib/serverStore";
 
 export default function ServerListScreen() {
@@ -41,20 +43,23 @@ export default function ServerListScreen() {
   }
 
   return (
-    <div className="screen">
-      <h1>Servers</h1>
-      {error && <p className="error">{error}</p>}
+    <Screen>
+      <h1 className="text-center text-2xl font-semibold">Servers</h1>
+      {error && <p className="text-sm text-danger">{error}</p>}
       {loading ? (
-        <p>Loading…</p>
+        <p className="text-center text-text-muted">Loading…</p>
       ) : servers.length === 0 ? (
-        <p>No servers added yet.</p>
+        <p className="text-center text-text-muted">No servers added yet.</p>
       ) : (
-        <ul className="server-list">
+        <ul className="flex flex-col gap-2">
           {servers.map((server) => (
-            <li key={server.id} className="server-list-item">
+            <li
+              key={server.id}
+              className="flex items-center justify-between gap-2 rounded-lg border border-border p-3"
+            >
               {editingId === server.id ? (
                 <form
-                  className="row"
+                  className="flex flex-1 gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleRenameSubmit(server.id);
@@ -64,31 +69,36 @@ export default function ServerListScreen() {
                     autoFocus
                     value={editingName}
                     onChange={(e) => setEditingName(e.currentTarget.value)}
+                    className="flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-text outline-none focus:border-accent"
                   />
-                  <button type="submit">Save</button>
-                  <button type="button" onClick={() => setEditingId(null)}>
+                  <Button type="submit" variant="primary">
+                    Save
+                  </Button>
+                  <Button type="button" onClick={() => setEditingId(null)}>
                     Cancel
-                  </button>
+                  </Button>
                 </form>
               ) : (
                 <>
                   <button
-                    className="server-connect-button"
+                    className="flex flex-1 flex-col items-start gap-0.5 text-left"
                     onClick={() => navigate(`/login/${server.id}`)}
                   >
-                    <strong>{server.name}</strong>
-                    <span className="server-url">{server.url}</span>
+                    <strong className="font-medium">{server.name}</strong>
+                    <span className="text-xs text-text-muted">{server.url}</span>
                   </button>
-                  <div className="server-actions">
-                    <button
+                  <div className="flex gap-2">
+                    <Button
                       onClick={() => {
                         setEditingId(server.id);
                         setEditingName(server.name);
                       }}
                     >
                       Edit
-                    </button>
-                    <button onClick={() => handleDelete(server)}>Delete</button>
+                    </Button>
+                    <Button variant="danger" onClick={() => handleDelete(server)}>
+                      Delete
+                    </Button>
                   </div>
                 </>
               )}
@@ -96,9 +106,9 @@ export default function ServerListScreen() {
           ))}
         </ul>
       )}
-      <button className="primary" onClick={() => navigate("/connect")}>
+      <Button variant="primary" onClick={() => navigate("/connect")}>
         Add server
-      </button>
-    </div>
+      </Button>
+    </Screen>
   );
 }

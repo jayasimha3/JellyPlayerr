@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import Button from "../components/ui/Button";
+import Screen from "../components/ui/Screen";
+import TextField from "../components/ui/TextField";
 import { useAuth } from "../lib/AuthContext";
 import { InvalidCredentialsError, ServerUnreachableError } from "../lib/jellyfin";
 import { listServers, type SavedServer } from "../lib/serverStore";
@@ -50,36 +53,40 @@ export default function LoginScreen() {
   }
 
   return (
-    <div className="screen">
-      <h1>Sign in</h1>
-      {server && <p className="server-url">{server.name} — {server.url}</p>}
-      <form className="column" onSubmit={handleSubmit}>
-        <label htmlFor="username">Username</label>
-        <input
+    <Screen>
+      <h1 className="text-center text-2xl font-semibold">Sign in</h1>
+      {server && (
+        <p className="text-center text-sm text-text-muted">
+          {server.name} — {server.url}
+        </p>
+      )}
+      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        <TextField
           id="username"
+          label="Username"
           value={username}
           onChange={(e) => setUsername(e.currentTarget.value)}
           disabled={submitting || !server}
           autoFocus
         />
-        <label htmlFor="password">Password</label>
-        <input
+        <TextField
           id="password"
+          label="Password"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.currentTarget.value)}
           disabled={submitting || !server}
         />
-        {error && <p className="error">{error}</p>}
-        <div className="row">
-          <button type="button" onClick={() => navigate("/connect")} disabled={submitting}>
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex justify-center gap-2">
+          <Button type="button" onClick={() => navigate("/connect")} disabled={submitting}>
             Back
-          </button>
-          <button type="submit" className="primary" disabled={submitting || !server}>
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting || !server}>
             {submitting ? "Signing in…" : "Sign in"}
-          </button>
+          </Button>
         </div>
       </form>
-    </div>
+    </Screen>
   );
 }

@@ -4,6 +4,9 @@ import ServerListScreen from "./screens/ServerListScreen";
 import ConnectServerScreen from "./screens/ConnectServerScreen";
 import LoginScreen from "./screens/LoginScreen";
 import HomeScreen from "./screens/HomeScreen";
+import LibraryScreen from "./screens/LibraryScreen";
+import ItemDetailScreen from "./screens/ItemDetailScreen";
+import SearchScreen from "./screens/SearchScreen";
 import "./App.css";
 
 function RequireSession({ children }: { children: React.ReactNode }) {
@@ -24,6 +27,30 @@ function AppRoutes() {
         element={
           <RequireSession>
             <HomeScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/library/:libraryId"
+        element={
+          <RequireSession>
+            <LibraryScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/item/:itemId"
+        element={
+          <RequireSession>
+            <ItemDetailScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/search"
+        element={
+          <RequireSession>
+            <SearchScreen />
           </RequireSession>
         }
       />

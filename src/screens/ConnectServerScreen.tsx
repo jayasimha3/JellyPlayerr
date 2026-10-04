@@ -1,6 +1,9 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import Button from "../components/ui/Button";
+import Screen from "../components/ui/Screen";
+import TextField from "../components/ui/TextField";
 import { checkServerReachable, normalizeServerUrl, ServerUnreachableError } from "../lib/jellyfin";
 import { saveServer } from "../lib/serverStore";
 
@@ -33,28 +36,28 @@ export default function ConnectServerScreen() {
   }
 
   return (
-    <div className="screen">
-      <h1>Connect to a server</h1>
-      <form className="column" onSubmit={handleSubmit}>
-        <label htmlFor="server-url">Server address</label>
-        <input
+    <Screen>
+      <h1 className="text-center text-2xl font-semibold">Connect to a server</h1>
+      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        <TextField
           id="server-url"
+          label="Server address"
           placeholder="https://jellyfin.example.com:8096"
           value={url}
           onChange={(e) => setUrl(e.currentTarget.value)}
           disabled={checking}
           autoFocus
         />
-        {error && <p className="error">{error}</p>}
-        <div className="row">
-          <button type="button" onClick={() => navigate(-1)} disabled={checking}>
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex justify-center gap-2">
+          <Button type="button" onClick={() => navigate(-1)} disabled={checking}>
             Back
-          </button>
-          <button type="submit" className="primary" disabled={checking}>
+          </Button>
+          <Button type="submit" variant="primary" disabled={checking}>
             {checking ? "Checking…" : "Connect"}
-          </button>
+          </Button>
         </div>
       </form>
-    </div>
+    </Screen>
   );
 }
