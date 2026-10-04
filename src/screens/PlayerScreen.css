@@ -1,0 +1,170 @@
+/* Full-window player chrome. The stage itself and the video-rect placeholder
+   must stay genuinely transparent (not just visually dark) — mpv draws into
+   the native window beneath this layer via "wid" embedding, matched to
+   player-video-rect's measured bounds through setVideoMarginRatio. Anything
+   drawn here sits on top of that video; anything with an opaque background
+   would hide it. */
+
+.player-stage {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  font-family: Inter, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+
+/* Hidden alongside the controls after inactivity — cursor: none only
+   affects rendering, never pointer events, so mousemove still fires
+   normally and brings the cursor (and controls) back immediately. */
+.player-stage-cursor-hidden,
+.player-stage-cursor-hidden * {
+  cursor: none;
+}
+
+.player-video-rect {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.player-overlay-message {
+  position: relative;
+  z-index: 1;
+  margin: auto;
+  padding: 16px 24px;
+  background: rgba(11, 12, 16, 0.85);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.player-overlay-error {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.player-controls {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  pointer-events: none;
+}
+
+.player-controls-top,
+.player-controls-bottom {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent);
+}
+
+.player-controls-bottom {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
+}
+
+.player-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-seek-bar {
+  flex: 1;
+}
+
+.player-time {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  min-width: 90px;
+  text-align: right;
+}
+
+.player-controls button {
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.player-controls button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.player-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.player-controls button:disabled:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.player-volume-bar {
+  width: 90px;
+}
+
+.player-menu {
+  position: absolute;
+  bottom: 56px;
+  right: 20px;
+  z-index: 2;
+  pointer-events: auto;
+  background: rgba(20, 20, 24, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.player-menu-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 4px 8px;
+}
+
+.player-menu-empty {
+  padding: 6px 8px;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.player-menu-item {
+  background: transparent;
+  border: none;
+  color: #fff;
+  text-align: left;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-menu-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.player-menu-item.active {
+  background: rgba(124, 92, 255, 0.3);
+}

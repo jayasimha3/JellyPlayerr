@@ -7,6 +7,8 @@ import HomeScreen from "./screens/HomeScreen";
 import LibraryScreen from "./screens/LibraryScreen";
 import ItemDetailScreen from "./screens/ItemDetailScreen";
 import SearchScreen from "./screens/SearchScreen";
+import PlayerScreen from "./screens/PlayerScreen";
+import MpvSpikeScreen from "./screens/MpvSpikeScreen";
 import "./App.css";
 
 function RequireSession({ children }: { children: React.ReactNode }) {
@@ -19,6 +21,11 @@ function RequireSession({ children }: { children: React.ReactNode }) {
 function AppRoutes() {
   return (
     <Routes>
+      {/* Standing diagnostic route from the Phase 3 libmpv embedding spike —
+          no auth gate, not part of normal navigation, but kept (rather than
+          deleted) as a quick way to re-verify the plugin/DLL setup directly
+          against an arbitrary URL if PlayerScreen ever misbehaves. */}
+      <Route path="/mpv-spike" element={<MpvSpikeScreen />} />
       <Route path="/servers" element={<ServerListScreen />} />
       <Route path="/connect" element={<ConnectServerScreen />} />
       <Route path="/login/:serverId" element={<LoginScreen />} />
@@ -51,6 +58,14 @@ function AppRoutes() {
         element={
           <RequireSession>
             <SearchScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/play/:itemId"
+        element={
+          <RequireSession>
+            <PlayerScreen />
           </RequireSession>
         }
       />

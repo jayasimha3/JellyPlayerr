@@ -146,8 +146,8 @@ export default function ItemDetailScreen() {
 
             <div className="flex gap-3 pt-2">
               {isPlayable && (
-                <Button variant="primary" disabled>
-                  ▶ Play
+                <Button variant="primary" onClick={() => navigate(`/play/${item.Id}`)}>
+                  ▶ {item.UserData?.PlaybackPositionTicks ? "Resume" : "Play"}
                 </Button>
               )}
               <Button onClick={togglePlayed} disabled={busy}>
@@ -157,9 +157,6 @@ export default function ItemDetailScreen() {
                 {item.UserData?.IsFavorite ? "★ Favorited" : "☆ Favorite"}
               </Button>
             </div>
-            {isPlayable && (
-              <p className="text-xs text-text-faint">Playback arrives in Phase 3.</p>
-            )}
           </div>
         </div>
 

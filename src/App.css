@@ -43,6 +43,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* PlayerScreen toggles this on <body> while mounted. mpv renders into a
+   native child window beneath the webview surface (see PlayerScreen.css);
+   body's normal opaque background would otherwise paint over it even
+   though .player-stage itself is transparent — an ancestor's opaque fill
+   still hides a transparent descendant in the composited webview surface. */
+body.player-active {
+  background-color: transparent;
+}
+
 a {
   color: var(--color-accent);
   text-decoration: inherit;
