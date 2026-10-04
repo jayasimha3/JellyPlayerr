@@ -29,8 +29,11 @@ import {
   buildTrackMap,
   audioSwitchNeedsReload,
   subtitleSwitchNeedsReload,
+  pickDefaultAudioIndex,
+  pickDefaultSubtitleIndex,
   type TrackMap,
 } from "../lib/trackSelection";
+import { getSettings, DEFAULT_SETTINGS, type AppSettings } from "../lib/settingsStore";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import "./PlayerScreen.css";
@@ -96,6 +99,10 @@ export default function PlayerScreen() {
   // plain re-render — itemId alone doesn't change on a track switch.
   const [reloadToken, setReloadToken] = useState(0);
   const pendingStreamSelectionRef = useRef<{ audioStreamIndex?: number; subtitleStreamIndex?: number }>({});
+  // Loaded once up front (not per-item) — see the init effect, which awaits
+  // this before resolving track defaults so a slow settings read can't race
+  // the very first load.
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
 
   const startTimeTicks = item?.UserData?.PlaybackPositionTicks ?? 0;
 
@@ -108,6 +115,11 @@ export default function PlayerScreen() {
     (async () => {
       try {
         setStatus("loading");
+        // Only fetched once per mount, not re-fetched on a track-switch
+        // reload — the ref already holds the last-read value by then.
+        if (reloadToken === 0) {
+          settingsRef.current = await getSettings().catch(() => DEFAULT_SETTINGS);
+        }
         const detail = await getItemDetail(session.api, session.userId, itemId);
         if (cancelled) return;
         setItem(detail);
@@ -127,15 +139,24 @@ export default function PlayerScreen() {
         setTrackMap(map);
         setPlaySessionId(resolved.playSessionId);
         setPlayMethod(resolved.playMethod);
-        setSelectedAudioIndex(
-          pending.audioStreamIndex ??
-            resolved.mediaSource.DefaultAudioStreamIndex ??
-            map.audioOptions[0]?.index ??
-            null,
+        const streams = resolved.mediaSource.MediaStreams ?? [];
+        const settings = settingsRef.current;
+        const audioIndex = pickDefaultAudioIndex(
+          map,
+          pending.audioStreamIndex,
+          resolved.mediaSource.DefaultAudioStreamIndex,
+          settings.preferred_audio_language,
+          streams,
         );
-        setSelectedSubtitleIndex(
-          pending.subtitleStreamIndex ?? resolved.mediaSource.DefaultSubtitleStreamIndex ?? "off",
+        const subtitleIndex = pickDefaultSubtitleIndex(
+          pending.subtitleStreamIndex,
+          resolved.mediaSource.DefaultSubtitleStreamIndex,
+          settings.preferred_subtitle_language,
+          settings.subtitles_default_off,
+          streams,
         );
+        setSelectedAudioIndex(audioIndex);
+        setSelectedSubtitleIndex(subtitleIndex);
         startReportedRef.current = false;
 
         await destroy().catch(() => {});
@@ -159,7 +180,10 @@ export default function PlayerScreen() {
         // aren't demuxed from the stream itself — mpv only knows about
         // them once explicitly added. Embed subtitles need no extra step
         // here; mpv already has them from the stream it just loaded.
-        const subtitleOption = map.subtitleOptions.find((s) => s.index === pending.subtitleStreamIndex);
+        // Uses the just-resolved subtitleIndex (not just `pending`) so a
+        // server-default or preferred-language external subtitle gets
+        // added on the very first load too, not only after a manual pick.
+        const subtitleOption = map.subtitleOptions.find((s) => s.index === subtitleIndex);
         if (subtitleOption?.deliveryMethod === SubtitleDeliveryMethod.External && subtitleOption.deliveryUrl) {
           await command("sub-add", [subtitleOption.deliveryUrl]).catch(() => {});
         }

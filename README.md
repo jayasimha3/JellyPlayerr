@@ -8,12 +8,12 @@ This is a rebuild — an earlier attempt forked [FluentFin](https://github.com/i
 
 - **Shell**: [Tauri 2](https://tauri.app/) — Rust backend, system webview frontend.
 - **Frontend**: React + TypeScript, built with Vite.
-- **Playback**: native video playback via libmpv, embedded from the Rust side (not browser `<video>`/HLS) — planned, not yet implemented.
+- **Playback**: native video playback via libmpv (`tauri-plugin-libmpv` crate on the Rust side), embedded as a native child window under the webview — not browser `<video>`/HLS.
 - **Jellyfin API**: [`@jellyfin/sdk`](https://www.npmjs.com/package/@jellyfin/sdk), called directly from the frontend.
 
 ## Scope (v1)
 
-Jellyfin server connection, browsing, and playback. Radarr/Sonarr/Prowlarr/Jellyseerr integration is intentionally deferred to a later phase.
+Jellyfin server connection, browsing, and playback (direct play/stream/transcode, audio/subtitle track selection, resume). Radarr/Sonarr/Prowlarr/Jellyseerr integration is intentionally deferred to a later phase.
 
 ## Development
 
@@ -25,6 +25,12 @@ Jellyfin server connection, browsing, and playback. Radarr/Sonarr/Prowlarr/Jelly
 
 **Known machine-specific gotcha** (this dev machine only): if `cargo check`/`cargo build` fails with `LINK : fatal error LNK1104: cannot open file 'msvcrt.lib'` or a missing `excpt.h`, it's because an incomplete second Visual Studio install is shadowing the working one. Run `. .\src-tauri\dev-env.ps1` (PowerShell, dot-sourced) in your shell before building — see that script's comments for details.
 
+**libmpv runtime**: playback needs the libmpv DLLs under `src-tauri/lib/` (gitignored, ~100MB, not committed). Fetch them once per machine/clone with:
+
+```sh
+npx tauri-plugin-libmpv-api setup-lib
+```
+
 ### Running
 
 ```sh
@@ -32,6 +38,14 @@ npm install
 npm run tauri dev
 ```
 
+### Building an installer
+
+```sh
+npm run tauri build
+```
+
+Produces an NSIS installer under `src-tauri/target/release/bundle/nsis/`.
+
 ## Status
 
-Phase 0 (project scaffold) — in progress. See the build plan for the full phased roadmap (connection/auth → library browsing → playback → polish → arr-stack integration).
+Connection/auth, library browsing, and playback are implemented. Settings (playback language preferences, sign out/switch server) and installer packaging are in place. Remaining: a full UI/theming pass (planned separately), and Radarr/Sonarr/Prowlarr/Jellyseerr integration (deferred, out of v1 scope).

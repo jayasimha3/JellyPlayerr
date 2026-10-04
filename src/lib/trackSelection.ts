@@ -108,6 +108,56 @@ function describeSubtitleTrack(stream: MediaStream): string {
 }
 
 /**
+ * Picks which audio track to start playback with, in priority order:
+ * an explicit pending selection (e.g. resuming a reload after a user pick),
+ * then the server's own default track, then the user's preferred-language
+ * setting (first track whose Language matches), then just the first option.
+ */
+export function pickDefaultAudioIndex(
+  trackMap: TrackMap,
+  pendingIndex: number | undefined,
+  serverDefaultIndex: number | null | undefined,
+  preferredLanguage: string | null,
+  streams: MediaStream[],
+): number | null {
+  if (pendingIndex != null) return pendingIndex;
+  if (serverDefaultIndex != null) return serverDefaultIndex;
+  if (preferredLanguage) {
+    const match = streams.find(
+      (s) => s.Type === MediaStreamType.Audio && s.Language === preferredLanguage,
+    );
+    if (match?.Index != null) return match.Index;
+  }
+  return trackMap.audioOptions[0]?.index ?? null;
+}
+
+/**
+ * Same idea for subtitles, but with an extra "default off" escape hatch and
+ * no server-default fallback before the language match — Jellyfin's
+ * DefaultSubtitleStreamIndex is frequently unset even when a server default
+ * audio track is, and forcing subtitles on nobody asked for is more
+ * intrusive than forcing an audio track.
+ */
+export function pickDefaultSubtitleIndex(
+  pendingIndex: number | undefined,
+  serverDefaultIndex: number | null | undefined,
+  preferredLanguage: string | null,
+  subtitlesDefaultOff: boolean,
+  streams: MediaStream[],
+): number | "off" {
+  if (pendingIndex != null) return pendingIndex;
+  if (subtitlesDefaultOff) return "off";
+  if (serverDefaultIndex != null) return serverDefaultIndex;
+  if (preferredLanguage) {
+    const match = streams.find(
+      (s) => s.Type === MediaStreamType.Subtitle && s.Language === preferredLanguage,
+    );
+    if (match?.Index != null) return match.Index;
+  }
+  return "off";
+}
+
+/**
  * Whether switching to this audio index requires a fresh PlaybackInfo/reload
  * rather than an in-place mpv "aid" set — true whenever the current stream
  * is itself a server-side transcode (the server would need to re-encode

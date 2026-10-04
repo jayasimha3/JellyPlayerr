@@ -8,6 +8,7 @@ import LibraryScreen from "./screens/LibraryScreen";
 import ItemDetailScreen from "./screens/ItemDetailScreen";
 import SearchScreen from "./screens/SearchScreen";
 import PlayerScreen from "./screens/PlayerScreen";
+import SettingsScreen from "./screens/SettingsScreen";
 import MpvSpikeScreen from "./screens/MpvSpikeScreen";
 import "./App.css";
 
@@ -66,6 +67,14 @@ function AppRoutes() {
         element={
           <RequireSession>
             <PlayerScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <RequireSession>
+            <SettingsScreen />
           </RequireSession>
         }
       />

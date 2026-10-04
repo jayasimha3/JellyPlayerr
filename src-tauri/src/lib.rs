@@ -1,5 +1,6 @@
 mod credentials;
 mod servers;
+mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -14,6 +15,8 @@ pub fn run() {
             credentials::save_token,
             credentials::get_token,
             credentials::delete_token,
+            settings::get_settings,
+            settings::save_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
