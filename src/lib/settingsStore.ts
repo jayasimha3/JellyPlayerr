@@ -13,6 +13,12 @@ export interface SubtitleAppearance {
   background_color: string;
   bold: boolean;
   vertical_position: number;
+  /** mpv sub-border-color, as "#RRGGBB" — the text outline, distinct from background_color's solid box. */
+  border_color: string;
+  /** mpv sub-border-size (same pixel-at-720p units as font_size). 0 disables the outline. */
+  border_size: number;
+  /** mpv sub-ass-force-style — scales an ASS track's own border/shadow by `scale` too, instead of leaving it fixed. */
+  ass_scale_border_and_shadow: boolean;
 }
 
 export const DEFAULT_SUBTITLE_APPEARANCE: SubtitleAppearance = {
@@ -24,6 +30,9 @@ export const DEFAULT_SUBTITLE_APPEARANCE: SubtitleAppearance = {
   background_color: "#00000000",
   bold: false,
   vertical_position: 100,
+  border_color: "#000000",
+  border_size: 3,
+  ass_scale_border_and_shadow: false,
 };
 
 export interface AppSettings {
@@ -76,6 +85,11 @@ function toMpvColor(hex: string): string {
  * here still apply to plain-text subtitle formats like SRT, which have no
  * styling of their own); "force" makes mpv render even an ASS track using
  * these fields instead of its own style tags.
+ *
+ * sub-ass-force-style's ScaledBorderAndShadow is independent of that
+ * switch: it applies even when ass_override is "no"/"scale" (i.e. the ASS
+ * track keeps its own border/shadow *sizes*, but whether those sizes get
+ * scaled along with the rest of the subtitle is controlled here).
  */
 export function buildSubtitleMpvOptions(appearance: SubtitleAppearance): Record<string, string | number | boolean> {
   const options: Record<string, string | number | boolean> = {
@@ -86,6 +100,11 @@ export function buildSubtitleMpvOptions(appearance: SubtitleAppearance): Record<
     "sub-back-color": toMpvColor(appearance.background_color),
     "sub-bold": appearance.bold,
     "sub-pos": appearance.vertical_position,
+    "sub-border-color": toMpvColor(appearance.border_color),
+    "sub-border-size": appearance.border_size,
+    "sub-ass-force-style": appearance.ass_scale_border_and_shadow
+      ? "ScaledBorderAndShadow=yes"
+      : "ScaledBorderAndShadow=no",
   };
   if (appearance.font_family) {
     options["sub-font"] = appearance.font_family;

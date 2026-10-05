@@ -1,27 +1,36 @@
 @import "tailwindcss";
 
+/* Fraunces/Inter (the Editorial Cinema type pairing) are loaded via
+   <link> in index.html rather than @import here — Tailwind's own
+   @import expands into rules that would otherwise push a later
+   @import past the CSS spec's "must be first" position. */
+
 /*
- * JellyPlayerr design tokens — "Cinema Shelf" direction: dark-first,
- * poster-forward, minimal chrome. Exposed as CSS variables and mirrored
- * into Tailwind's theme so utilities (bg-surface, text-muted, etc.) and
- * raw CSS can both reference the same scale.
+ * JellyPlayerr design tokens — "Editorial Cinema" direction: a warm,
+ * magazine-like dark theme. Serif display type (Fraunces) for headlines
+ * paired with a clean sans (Inter) for UI chrome, a warm near-black
+ * ground instead of a cold blue-black, and a single amber/gold accent.
+ * Exposed as CSS variables and mirrored into Tailwind's theme so
+ * utilities (bg-surface, text-muted, etc.) and raw CSS can both
+ * reference the same scale.
  */
 @theme {
-  --color-bg: #0b0c10;
-  --color-surface: #15171c;
-  --color-surface-raised: #1d2027;
-  --color-border: #2a2d36;
+  --color-bg: #0d0b0a;
+  --color-surface: #161312;
+  --color-surface-raised: #1d1917;
+  --color-border: #2b2521;
 
-  --color-text: #f2f3f5;
-  --color-text-muted: #9aa0ab;
-  --color-text-faint: #6b7280;
+  --color-text: #f3ede6;
+  --color-text-muted: #9c948a;
+  --color-text-faint: #6b6259;
 
-  --color-accent: #7c5cff;
-  --color-accent-hover: #9177ff;
+  --color-accent: #d7a765;
+  --color-accent-hover: #e4bb82;
   --color-danger: #e5484d;
   --color-success: #3dd68c;
 
   --font-sans: Inter, "Segoe UI", Avenir, Helvetica, Arial, sans-serif;
+  --font-serif: Fraunces, "Iowan Old Style", Georgia, serif;
 }
 
 :root {
@@ -32,6 +41,23 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/* Fills the viewport below the fixed 32px titlebar. AppShell (and the
+   pre-auth screens) size themselves against this rather than the raw
+   viewport (h-screen), so they never run underneath the titlebar.
+   PlayerScreen bypasses this entirely via its own `position: fixed; inset:
+   0` stage, which deliberately ignores normal layout flow. */
+.app-content {
+  position: fixed;
+  top: 32px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+body.player-active .app-content {
+  top: 0;
 }
 
 body {
@@ -52,14 +78,13 @@ body.player-active {
   background-color: transparent;
 }
 
-a {
-  color: var(--color-accent);
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: var(--color-accent-hover);
-}
+/* No global link rules here (links don't have one baseline look in this
+   app — a nav item, a card title, a "View all" affordance each need their
+   own color/decoration) — a plain, unlayered `a { ... }` rule written here
+   would beat ANY Tailwind utility class on the cascade (unlayered styles
+   always win over @layer'd styles regardless of specificity), so even an
+   "inherit" value would silently override every hover:underline /
+   no-underline utility in the app. Each component's own classes decide. */
 
 /* Thin, unobtrusive scrollbars fit the poster-shelf look better than
    the system default, especially on horizontally-scrolling rows. */
@@ -80,4 +105,87 @@ a:hover {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* ---- Custom titlebar (replaces the native one — decorations: false in
+   tauri.conf.json) ----
+
+   Fixed at the very top of the window, above AppShell/every screen (see
+   App.tsx) including the pre-auth ones that don't use AppShell at all.
+   Hidden outright on PlayerScreen (see body.player-active below) — the
+   player is meant to be full-window chrome, same as it already was before
+   decorations existed to turn off. */
+.titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  z-index: 100;
+  display: flex;
+  align-items: stretch;
+  background: var(--color-surface);
+  /* No border-bottom: the titlebar and the left nav rail (also bg-surface,
+     see AppShell) are meant to read as one continuous frame, not two
+     stacked pieces — the only edge that reads as a seam is the main
+     content column's own rounded top-left corner sitting on top of it
+     (see .app-content-card below), which is what makes that column look
+     like a card inset into this frame rather than a plain page. */
+  /* Not draggable by default on most of its own area is wrong — the whole
+     bar IS the drag region (data-tauri-drag-region, set in TitleBar.tsx on
+     both this element and .titlebar-drag-area); user-select: none just
+     keeps a drag gesture here from also selecting the title text. */
+  user-select: none;
+}
+
+body.player-active .titlebar {
+  display: none;
+}
+
+.titlebar-drag-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: 12px;
+}
+
+.titlebar-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titlebar-controls {
+  display: flex;
+  flex-shrink: 0;
+  /* Explicitly NOT a drag region — without this, a button here would
+     otherwise sit inside the parent's draggable area and swallow clicks
+     into a window-drag instead of firing. */
+}
+
+.titlebar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.titlebar-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-text);
+}
+
+.titlebar-btn-close:hover {
+  background: var(--color-danger);
+  color: #fff;
 }

@@ -3,17 +3,45 @@
    the native window beneath this layer via "wid" embedding, matched to
    player-video-rect's measured bounds through setVideoMarginRatio. Anything
    drawn here sits on top of that video; anything with an opaque background
-   would hide it. */
+   would hide it.
+
+   Visual language follows the "Editorial Cinema" identity used on Home
+   (App.css's --color-* tokens, Fraunces/Inter pairing, amber accent) rather
+   than a generic dark-video-player look: quiet transparent icon buttons that
+   only fill in on hover, a serif episode title, and a two-row bottom bar
+   (transport buttons above a full-width scrubber) instead of everything
+   squeezed onto one line. See the mockup canvas referenced in the PR/commit
+   that introduced this for the reviewed alternatives (board F was chosen). */
 
 .player-stage {
   position: fixed;
   inset: 0;
-  background: transparent;
+  /* Opaque (matching the app's own --color-bg), EXCEPT once mpv has
+     actually delivered a real painted frame (.stage-video-active, driven
+     by the component's `videoPainting` state — true only after mpv's
+     first real time-pos update, not merely once status reaches
+     "playing"), when it turns transparent so mpv's embedded native
+     surface (behind the webview, matched to .player-video-rect's bounds)
+     can show through. The window itself is always transparent
+     (tauri.conf.json's `transparent: true`), so for the whole stretch
+     between this screen mounting and mpv actually having something on
+     screen — resolving PlaybackInfo, init(), loadfile(), opening the
+     demuxer, spinning up the decoder — this needs to be a solid backdrop
+     or the window shows raw desktop straight through it. An earlier
+     version toggled this directly off `status === "playing"`, which only
+     means mpv ACKed the loadfile command, not that it painted anything —
+     confirmed directly as the actual cause of a sustained (not one-frame)
+     flash of raw desktop while mpv was still spinning up. */
+  background: #0d0b0a;
   display: flex;
   flex-direction: column;
   color: #fff;
   font-family: Inter, "Segoe UI", sans-serif;
   overflow: hidden;
+}
+
+.player-stage.stage-video-active {
+  background: transparent;
 }
 
 /* Hidden alongside the controls after inactivity — cursor: none only
@@ -24,6 +52,13 @@
   cursor: none;
 }
 
+/* Always genuinely transparent — mpv draws into the native window beneath
+   this layer via "wid" embedding, matched to this element's measured
+   bounds through setVideoMarginRatio. This must never animate or
+   conditionally change (see .player-stage above, which is what toggles
+   opaque/transparent instead): an element whose background-color
+   transitions through `transparent` is unreliable across WebView2/Chromium
+   versions and risks leaving mpv's video never appearing. */
 .player-video-rect {
   position: absolute;
   inset: 0;
@@ -35,101 +70,359 @@
   z-index: 1;
   margin: auto;
   padding: 16px 24px;
-  background: rgba(11, 12, 16, 0.85);
+  background: rgba(13, 11, 10, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   text-align: center;
+  font-family: "Fraunces", Georgia, serif;
 }
 
 .player-overlay-error {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  font-family: Inter, "Segoe UI", sans-serif;
 }
 
 .player-controls {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
   height: 100%;
   pointer-events: none;
 }
 
-.player-controls-top,
-.player-controls-bottom {
+/* Quiet icon button — transparent at rest, fills in softly on hover. No
+   heavy background pill, matching mockup board D/F rather than the earlier
+   rgba(255,255,255,0.12) filled-button look. */
+.player-icon-btn {
   pointer-events: auto;
+  background: transparent;
+  border: none;
+  color: #fff;
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 20px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), transparent);
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
-.player-controls-bottom {
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent);
+.player-icon-btn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
 }
 
-.player-title {
-  font-weight: 600;
+.player-icon-btn.active {
+  opacity: 1;
+  color: #d7a765;
+}
+
+.player-icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.player-icon-btn:disabled:hover {
+  background: transparent;
+}
+
+/* ---- Top bar: back button + quiet title block ---- */
+
+.player-controls-top {
+  pointer-events: none;
+  position: absolute;
+  top: 26px;
+  left: 28px;
+  right: 28px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.player-controls-top .player-icon-btn {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.player-controls-top .player-icon-btn:hover {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.player-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.player-title-series {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(156, 148, 138, 0.95);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.player-seek-bar {
-  flex: 1;
+.player-title-series .player-title-tag {
+  /* Was a dark warm brown (rgba(107, 98, 89, ...), close to the app's
+     --color-text-faint) — too close to the inherited dark text-shadow's own
+     color to get any contrast benefit from it, so the shadow just read as a
+     muddy smudge. Lightened to a mid-tone tan so the same dark halo
+     everything else in the title block uses actually has something to
+     contrast against; still clearly the quietest of the three lines. */
+  color: rgba(197, 183, 163, 0.85);
 }
 
-.player-time {
-  font-size: 0.85rem;
+.player-title {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: #f3ede6;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 90px;
+}
+
+/* ---- Bottom bar: two rows — transport buttons, then the scrubber ---- */
+
+.player-controls-bottom {
+  pointer-events: none;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 10px 28px 18px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.68), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.player-transport-row {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.player-transport-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.player-volume-divider {
+  width: 1px;
+  height: 20px;
+  background: #2b2521;
+  margin: 0 6px;
+  flex-shrink: 0;
+}
+
+.player-scrub-row {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* .player-time, .player-ends-at and .player-title-series/.player-title all
+   use a muted/warm color tuned against this app's own dark surfaces, which
+   can wash out against a bright or busy video frame underneath — a plain
+   lighter color would fix that but flatten the deliberate muted/bright
+   hierarchy between them. A soft dark text-shadow keeps that hierarchy
+   (same hue, same relative weight) while guaranteeing contrast against any
+   video content, the standard approach for text overlaid on video. */
+.player-time {
+  font-size: 11.5px;
+  color: #9c948a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.player-time-end {
   text-align: right;
 }
 
-.player-controls button {
-  background: rgba(255, 255, 255, 0.12);
-  border: none;
-  color: #fff;
-  border-radius: 8px;
-  padding: 6px 12px;
-  cursor: pointer;
-  font-size: 0.9rem;
+/* "Ends at 9:47 PM" — sits right after the skip-forward button in the left
+   transport group, same quiet/muted treatment as the elapsed/remaining
+   timecodes rather than a loud label, since it's a secondary convenience
+   not a primary control. */
+.player-ends-at {
+  font-size: 11.5px;
+  color: #9c948a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin-left: 10px;
 }
 
-.player-controls button:hover {
+/* ---- Range inputs: a thin track with a filled portion up to the current
+   value, thumb visible at rest (not hover-only — an earlier pass hid it
+   until hover and it read as broken/empty).
+
+   Firefox's ::-moz-range-progress draws this fill natively. WebKit/Blink
+   have no equivalent pseudo-element, so there the whole runnable-track is
+   painted with a gradient that is solid up to `--fill` (a 0-100 percentage
+   set inline from React, driven by the input's own value/max) and the
+   unfilled color beyond it — the standard way to fake a fill on a WebKit
+   range input without a wrapper element. */
+
+input[type="range"].player-seek-bar,
+input[type="range"].player-volume-bar {
+  --fill: 0%;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].player-seek-bar {
+  flex: 1;
+  height: 11px;
+  /* Sits above the chapter-mark ticks in .player-seek-wrap, same stacking
+     context, so the thumb and the draggable track remain on top and the
+     marks read as sitting "on" the track rather than covering it. */
+  position: relative;
+  z-index: 1;
+}
+
+/* Positioning context for the chapter tick marks, which are overlaid on
+   top of the native range input below (see the comment above
+   .player-chapter-mark) — a plain <input type="range"> has no way to draw
+   marks on its own track, so this wrapper gives absolutely-positioned
+   siblings something to measure percentages against that lines up exactly
+   with the input's own width. */
+.player-seek-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+input[type="range"].player-volume-bar {
+  width: 64px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+input[type="range"].player-seek-bar::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #d7a765 var(--fill),
+    rgba(255, 255, 255, 0.22) var(--fill)
+  );
+}
+
+input[type="range"].player-volume-bar::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #f3ede6 var(--fill),
+    rgba(255, 255, 255, 0.22) var(--fill)
+  );
+}
+
+input[type="range"].player-seek-bar::-webkit-slider-thumb,
+input[type="range"].player-volume-bar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: #f3ede6;
+  cursor: pointer;
+}
+
+input[type="range"].player-seek-bar::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
 }
 
-.player-controls button:disabled {
-  opacity: 0.35;
-  cursor: default;
+input[type="range"].player-seek-bar::-moz-range-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: #d7a765;
 }
 
-.player-controls button:disabled:hover {
-  background: rgba(255, 255, 255, 0.12);
+input[type="range"].player-volume-bar::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
 }
 
-.player-volume-bar {
-  width: 90px;
+input[type="range"].player-volume-bar::-moz-range-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: #f3ede6;
 }
+
+input[type="range"].player-seek-bar::-moz-range-thumb,
+input[type="range"].player-volume-bar::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: none;
+  border-radius: 50%;
+  background: #f3ede6;
+  cursor: pointer;
+}
+
+/* Chapter tick mark — a quiet pale notch sitting on the scrubber track,
+   positioned by percentage (left, set inline from React) within
+   .player-seek-wrap. Pale rather than dark so it stays visible against the
+   track's own dark unfilled color, but low-opacity so it reads as a subtle
+   division, not a bold marker. Slightly taller than the 3px track itself
+   (height below) so it pokes out a little top and bottom, like a notch cut
+   across the track rather than a mark drawn only within it.
+   pointer-events:none so it never steals a drag meant for the range input
+   it overlays; z-index below the input (which is 1) so the thumb always
+   draws on top of a tick it happens to be near. */
+.player-chapter-mark {
+  position: absolute;
+  top: 50%;
+  width: 1.5px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 1px;
+  background: rgba(243, 237, 230, 0.45);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ---- Audio/subtitle track flyout — editorial surface treatment ---- */
 
 .player-menu {
   position: absolute;
-  bottom: 56px;
-  right: 20px;
+  bottom: 74px;
+  right: 28px;
   z-index: 2;
   pointer-events: auto;
-  background: rgba(20, 20, 24, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
+  background: #1d1917;
+  border: 1px solid #2b2521;
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(16px);
   padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 180px;
-  max-height: 260px;
+  width: 300px;
+  max-height: 320px;
   overflow-y: auto;
 }
 
@@ -148,23 +441,31 @@
 }
 
 .player-menu-item {
+  display: block;
+  width: 100%;
+  flex-shrink: 0;
   background: transparent;
   border: none;
   color: #fff;
   text-align: left;
-  padding: 8px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 0.85rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 13.5px;
+  line-height: 1.35;
+  /* Labels (e.g. "English (SDH)", "German (forced)") can run long — wrap
+     rather than ellipsis-truncate, now that the menu is wide enough that
+     wrapping only kicks in for genuinely long labels. */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .player-menu-item:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .player-menu-item.active {
-  background: rgba(124, 92, 255, 0.3);
+  background: rgba(215, 167, 101, 0.14);
+  color: #d7a765;
+  font-weight: 600;
 }

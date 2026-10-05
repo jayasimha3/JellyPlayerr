@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { useAuth } from "../lib/AuthContext";
 import {
@@ -15,9 +16,11 @@ import {
 import {
   getUserConfiguration,
   updateUserConfiguration,
+  getUserInfo,
   SubtitlePlaybackMode,
   SUBTITLE_MODE_LABELS,
   type UserConfiguration,
+  type UserInfo,
 } from "../lib/jellyfinUserPrefs";
 import Button from "../components/ui/Button";
 import AppShell from "../components/AppShell";
@@ -32,16 +35,103 @@ import AppShell from "../components/AppShell";
  *   live on the server and are shared with every other Jellyfin client the
  *   user signs into — same object the official web client's Playback/
  *   Display preference pages edit.
- * No theming here by decision — a full UI rework is planned separately,
- * so cosmetics are deliberately out of scope for this screen.
+ *
+ * Laid out as a menu of subsections (matching the Home/Library "Editorial
+ * Cinema" identity — serif headings, pill actions, warm dark surfaces)
+ * rather than one long scrolling form, with the global search bar hidden
+ * for this route (see AppShell) since it has no role here. The app's
+ * regular back button (also from AppShell) backs out of a subsection to
+ * the menu, then out of Settings entirely — no second, Settings-only back
+ * control. About has no settings of its own, so it's a static footer on
+ * the menu rather than a subsection.
  */
-export default function SettingsScreen() {
-  const { session, logout } = useAuth();
-  const navigate = useNavigate();
+
+type SectionId = "playback" | "subtitles" | "account";
+
+interface SectionDef {
+  id: SectionId;
+  title: string;
+  description: string;
+  icon: ReactNode;
+}
+
+const SECTIONS: SectionDef[] = [
+  {
+    id: "playback",
+    title: "Playback",
+    description: "Audio, subtitle language, and autoplay — synced to your Jellyfin account.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M3 2.5v11l10-5.5-10-5.5z" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  {
+    id: "subtitles",
+    title: "Subtitle appearance",
+    description: "Font, size, color, and styled (ASS/SSA) subtitle overrides.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M6 14h4M12 14h6M6 10h12" strokeWidth="1.6" />
+      </svg>
+    ),
+  },
+  {
+    id: "account",
+    title: "Account",
+    description: "Server connection and sign-out.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="12" cy="8" r="3.5" />
+        <path d="M4.5 20c1.4-3.6 4.4-5.5 7.5-5.5s6.1 1.9 7.5 5.5" />
+      </svg>
+    ),
+  },
+];
+
+/** Section menu card — same editorial card language as the Library view's view cards. */
+function SectionCard({ section, onOpen }: { section: SectionDef; onOpen: () => void }) {
+  return (
+    <button
+      onClick={onOpen}
+      className="group flex items-center gap-4 rounded-xl border border-border bg-surface px-5 py-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-accent/60 hover:bg-surface-raised"
+    >
+      <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
+        {section.icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="font-serif text-lg font-medium tracking-tight text-text">{section.title}</p>
+        <p className="truncate text-sm text-text-muted">{section.description}</p>
+      </div>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        className="flex-shrink-0 text-text-faint transition-colors group-hover:text-accent"
+      >
+        <path d="M9 18l6-6-6-6" />
+      </svg>
+    </button>
+  );
+}
+
+/** Subsection title — the app's own back button (AppShell) handles returning to the menu. */
+function SectionHeader({ title }: { title: string }) {
+  return <h1 className="font-serif text-2xl font-medium tracking-tight text-text">{title}</h1>;
+}
+
+const selectClass =
+  "rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none transition-colors focus:border-accent";
+
+function PlaybackSection() {
+  const { session } = useAuth();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [version, setVersion] = useState<string | null>(null);
 
   const [serverConfig, setServerConfig] = useState<UserConfiguration | null>(null);
   const [serverConfigLoading, setServerConfigLoading] = useState(true);
@@ -52,9 +142,6 @@ export default function SettingsScreen() {
       .then(setSettings)
       .catch(() => setSettings(DEFAULT_SETTINGS))
       .finally(() => setLoading(false));
-    getVersion()
-      .then(setVersion)
-      .catch(() => setVersion(null));
   }, []);
 
   useEffect(() => {
@@ -91,65 +178,29 @@ export default function SettingsScreen() {
     }
   }
 
-  function persistAppearance(patch: Partial<SubtitleAppearance>) {
-    persist({ ...settings, subtitle_appearance: { ...settings.subtitle_appearance, ...patch } });
-  }
-
-  const appearance = settings.subtitle_appearance;
-  // background_color is stored/sent to mpv as "#AARRGGBB"; <input type="color">
-  // only handles "#RRGGBB", so alpha is edited as a separate 0-100 slider.
-  const backgroundHex = `#${appearance.background_color.slice(-6)}`;
-  const backgroundAlphaPercent = Math.round(
-    (parseInt(appearance.background_color.slice(1, 3) || "00", 16) / 255) * 100,
-  );
-
-  function setBackgroundHex(hex: string) {
-    const alphaHex = appearance.background_color.slice(1, 3) || "00";
-    persistAppearance({ background_color: `#${alphaHex}${hex.replace("#", "")}` });
-  }
-
-  function setBackgroundAlphaPercent(percent: number) {
-    const alphaHex = Math.round((percent / 100) * 255)
-      .toString(16)
-      .padStart(2, "0")
-      .toUpperCase();
-    persistAppearance({ background_color: `#${alphaHex}${appearance.background_color.slice(-6)}` });
-  }
-
-  async function handleSwitchServer() {
-    await logout();
-    navigate("/servers", { replace: true });
-  }
-
-  if (loading) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading…</p>
-      </AppShell>
-    );
-  }
-
   return (
-    <AppShell>
-      <div className="mx-auto flex max-w-lg flex-col gap-8 pb-10">
-        <h1 className="text-2xl font-semibold">Settings</h1>
+    <div className="flex flex-col gap-10">
+      <SectionHeader title="Playback" />
 
-        <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4">
+        <div>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
             Jellyfin account preferences
           </h2>
-          <p className="text-xs text-text-faint">
+          <p className="mt-1.5 text-xs text-text-faint">
             Stored on your Jellyfin account, not just this app — these are the same settings the
             official Jellyfin web client's Playback/Display preferences edit, and they follow you to
             any other Jellyfin client you sign into.
           </p>
+        </div>
 
-          {serverConfigLoading ? (
-            <p className="text-sm text-text-muted">Loading…</p>
-          ) : !serverConfig ? (
-            <p className="text-sm text-danger">Couldn't load your Jellyfin account preferences.</p>
-          ) : (
-            <>
+        {serverConfigLoading ? (
+          <p className="text-sm text-text-muted">Loading…</p>
+        ) : !serverConfig ? (
+          <p className="text-sm text-danger">Couldn't load your Jellyfin account preferences.</p>
+        ) : (
+          <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="server-audio-lang" className="text-sm font-medium text-text-muted">
                   Audio language preference
@@ -160,7 +211,7 @@ export default function SettingsScreen() {
                   onChange={(e) =>
                     persistServerConfig({ AudioLanguagePreference: e.currentTarget.value || null })
                   }
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+                  className={selectClass}
                 >
                   <option value="">None</option>
                   {LANGUAGE_OPTIONS.map(([code, label]) => (
@@ -181,7 +232,7 @@ export default function SettingsScreen() {
                   onChange={(e) =>
                     persistServerConfig({ SubtitleLanguagePreference: e.currentTarget.value || null })
                   }
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+                  className={selectClass}
                 >
                   <option value="">None</option>
                   {LANGUAGE_OPTIONS.map(([code, label]) => (
@@ -192,7 +243,7 @@ export default function SettingsScreen() {
                 </select>
               </div>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1.5 sm:col-span-2">
                 <label htmlFor="server-subtitle-mode" className="text-sm font-medium text-text-muted">
                   Subtitle mode
                 </label>
@@ -202,7 +253,7 @@ export default function SettingsScreen() {
                   onChange={(e) =>
                     persistServerConfig({ SubtitleMode: e.currentTarget.value as SubtitlePlaybackMode })
                   }
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+                  className={selectClass}
                 >
                   {Object.values(SubtitlePlaybackMode).map((mode) => (
                     <option key={mode} value={mode}>
@@ -211,7 +262,9 @@ export default function SettingsScreen() {
                   ))}
                 </select>
               </div>
+            </div>
 
+            <div className="flex flex-col gap-2.5 border-t border-border pt-4">
               <label className="flex items-center gap-2 text-sm text-text">
                 <input
                   type="checkbox"
@@ -247,89 +300,313 @@ export default function SettingsScreen() {
                 />
                 Automatically play next episode
               </label>
+            </div>
 
-              <p className="text-xs text-text-faint" aria-live="polite">
-                {serverSaveState === "saving" && "Saving to your Jellyfin account…"}
-                {serverSaveState === "saved" && "Saved to your Jellyfin account."}
-                {serverSaveState === "error" && "Couldn't save to your Jellyfin account."}
-              </p>
-            </>
-          )}
-        </section>
+            <p className="text-xs text-text-faint" aria-live="polite">
+              {serverSaveState === "saving" && "Saving to your Jellyfin account…"}
+              {serverSaveState === "saved" && "Saved to your Jellyfin account."}
+              {serverSaveState === "error" && "Couldn't save to your Jellyfin account."}
+            </p>
+          </div>
+        )}
+      </section>
 
-        <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4">
+        <div>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
             JellyPlayerr playback (this app only)
           </h2>
-          <p className="text-xs text-text-faint">
+          <p className="mt-1.5 text-xs text-text-faint">
             These only apply in JellyPlayerr and aren't part of your Jellyfin account — use them as a
             local fallback when the account-level preference above doesn't match a track on a given title.
           </p>
+        </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="preferred-audio" className="text-sm font-medium text-text-muted">
-              Preferred audio language
+        {loading ? (
+          <p className="text-sm text-text-muted">Loading…</p>
+        ) : (
+          <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="preferred-audio" className="text-sm font-medium text-text-muted">
+                  Preferred audio language
+                </label>
+                <select
+                  id="preferred-audio"
+                  value={settings.preferred_audio_language ?? ""}
+                  onChange={(e) =>
+                    persist({ ...settings, preferred_audio_language: e.currentTarget.value || null })
+                  }
+                  className={selectClass}
+                >
+                  <option value="">Use server/title default</option>
+                  {LANGUAGE_OPTIONS.map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-text-faint">
+                  Used when a title has more than one audio track and doesn't already have its own
+                  default set.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="preferred-subtitle" className="text-sm font-medium text-text-muted">
+                  Preferred subtitle language
+                </label>
+                <select
+                  id="preferred-subtitle"
+                  value={settings.preferred_subtitle_language ?? ""}
+                  onChange={(e) =>
+                    persist({ ...settings, preferred_subtitle_language: e.currentTarget.value || null })
+                  }
+                  disabled={settings.subtitles_default_off}
+                  className={`${selectClass} disabled:opacity-50`}
+                >
+                  <option value="">Use server/title default</option>
+                  {LANGUAGE_OPTIONS.map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 border-t border-border pt-4 text-sm text-text">
+              <input
+                type="checkbox"
+                checked={settings.subtitles_default_off}
+                onChange={(e) => persist({ ...settings, subtitles_default_off: e.currentTarget.checked })}
+              />
+              Always start playback with subtitles off
             </label>
-            <select
-              id="preferred-audio"
-              value={settings.preferred_audio_language ?? ""}
-              onChange={(e) =>
-                persist({ ...settings, preferred_audio_language: e.currentTarget.value || null })
-              }
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
-            >
-              <option value="">Use server/title default</option>
-              {LANGUAGE_OPTIONS.map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-text-faint">
-              Used when a title has more than one audio track and doesn't already have its own default set.
+
+            <p className="text-xs text-text-faint" aria-live="polite">
+              {saveState === "saving" && "Saving…"}
+              {saveState === "saved" && "Saved."}
+              {saveState === "error" && "Couldn't save settings."}
             </p>
           </div>
+        )}
+      </section>
+    </div>
+  );
+}
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="preferred-subtitle" className="text-sm font-medium text-text-muted">
-              Preferred subtitle language
-            </label>
-            <select
-              id="preferred-subtitle"
-              value={settings.preferred_subtitle_language ?? ""}
-              onChange={(e) =>
-                persist({ ...settings, preferred_subtitle_language: e.currentTarget.value || null })
-              }
-              disabled={settings.subtitles_default_off}
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent disabled:opacity-50"
-            >
-              <option value="">Use server/title default</option>
-              {LANGUAGE_OPTIONS.map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </div>
+/**
+ * Fakes a text outline of the given size/color as a ring of 8 text-shadows
+ * (N/S/E/W plus the 4 diagonals) — not CSS `-webkit-text-stroke`, which
+ * clips glyphs oddly at the font sizes subtitles use.
+ */
+function textStrokeShadow(sizePx: number, color: string): string {
+  const offsets = [
+    [0, -sizePx],
+    [0, sizePx],
+    [-sizePx, 0],
+    [sizePx, 0],
+    [-sizePx, -sizePx],
+    [sizePx, -sizePx],
+    [-sizePx, sizePx],
+    [sizePx, sizePx],
+  ];
+  return offsets.map(([dx, dy]) => `${dx}px ${dy}px 0 ${color}`).join(", ");
+}
 
-          <label className="flex items-center gap-2 text-sm text-text">
-            <input
-              type="checkbox"
-              checked={settings.subtitles_default_off}
-              onChange={(e) => persist({ ...settings, subtitles_default_off: e.currentTarget.checked })}
-            />
-            Always start playback with subtitles off
-          </label>
-        </section>
+/** Common video frame shapes, so the preview can match the user's actual content instead of an arbitrary box. */
+const PREVIEW_ASPECT_RATIOS: Array<{ label: string; ratio: number }> = [
+  { label: "16:9 (most TV/web video)", ratio: 16 / 9 },
+  { label: "21:9 (ultrawide/cinematic)", ratio: 21 / 9 },
+  { label: "4:3 (older TV)", ratio: 4 / 3 },
+  { label: "1:1 (square)", ratio: 1 },
+];
 
-        <section className="flex flex-col gap-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Subtitle appearance</h2>
-          <p className="text-xs text-text-faint">
-            Styled subtitle tracks (ASS/SSA — common on anime releases) carry their own font, size,
-            color, and position baked into the file. These settings can override that styling instead
-            of just the language.
-          </p>
+/**
+ * Mock "video frame" with a live-rendered sample subtitle line, styled from
+ * the same SubtitleAppearance the form below edits — so changes are visible
+ * immediately instead of only after the next time playback starts. The
+ * frame's own shape is adjustable (see PREVIEW_ASPECT_RATIOS) since mpv's
+ * window — and therefore the subtitle's apparent size/position — looks
+ * different at 16:9 vs. ultrawide vs. 4:3 content.
+ *
+ * Mirrors mpv's own geometry, not just the colors: mpv's sub-font-size is
+ * in pixels against a reference OSD height of 720 (its default
+ * sub-osd-height), and sub-pos is "distance from the top, as a % of frame
+ * height" (0 = top, 100 = baseline sits at the very bottom). Scaling
+ * font-size and bottom-offset by this frame's actual rendered pixel height
+ * (tracked via ResizeObserver, since CSS aspect-ratio derives that height
+ * from the available width rather than a fixed number) against that same
+ * 720 reference keeps the preview's proportions matching what mpv will
+ * actually draw during playback, not just a rough approximation.
+ */
+function SubtitlePreview({ appearance }: { appearance: SubtitleAppearance }) {
+  const MPV_REFERENCE_HEIGHT = 720;
+  const [aspectRatio, setAspectRatio] = useState(PREVIEW_ASPECT_RATIOS[0].ratio);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [frameHeight, setFrameHeight] = useState(220);
 
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const observer = new ResizeObserver(([entry]) => setFrameHeight(entry.contentRect.height));
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+
+  const pxScale = frameHeight / MPV_REFERENCE_HEIGHT;
+  const fontSizePx = appearance.font_size * appearance.scale * pxScale;
+  // sub-pos is "% down from the top of the frame"; 100 sits at the very
+  // bottom edge, so convert to a CSS bottom-offset for a bottom-anchored box.
+  const bottomPercent = Math.max(0, 100 - appearance.vertical_position);
+
+  const ass = appearance.ass_override;
+  const showsOwnAssStyling = ass === "no" || ass === "scale";
+
+  // Matches mpv's own sub-border-color behavior (per its manual): the
+  // outline is ignored whenever the background box isn't fully
+  // transparent, since a solid box behind the text makes an outline
+  // redundant.
+  const backgroundIsTransparent = appearance.background_color.slice(1, 3).toUpperCase() === "00";
+  const borderSizePx = appearance.border_size * pxScale;
+  const textOutline =
+    backgroundIsTransparent && borderSizePx > 0
+      ? textStrokeShadow(borderSizePx, appearance.border_color)
+      : "0 1px 3px rgba(0,0,0,0.6)";
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-medium text-text-muted">Live preview</p>
+        <select
+          aria-label="Preview frame aspect ratio"
+          value={aspectRatio}
+          onChange={(e) => setAspectRatio(Number(e.currentTarget.value))}
+          className={`${selectClass} py-1 text-sm`}
+        >
+          {PREVIEW_ASPECT_RATIOS.map(({ label, ratio }) => (
+            <option key={label} value={ratio}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div
+        ref={frameRef}
+        className="relative mx-auto w-full overflow-hidden rounded-xl border border-border bg-black"
+        style={{ aspectRatio, maxHeight: "60vh" }}
+      >
+        {/* Faint gradient stands in for a paused video frame. */}
+        <div className="absolute inset-0 bg-gradient-to-br from-neutral-800/80 via-neutral-900 to-black" />
+
+        <div
+          className="absolute inset-x-0 flex justify-center px-6 text-center"
+          style={{ bottom: `${bottomPercent}%`, transform: "translateY(50%)" }}
+        >
+          <span
+            style={{
+              fontFamily: appearance.font_family ?? "inherit",
+              fontSize: `${fontSizePx}px`,
+              fontWeight: appearance.bold ? 700 : 400,
+              color: appearance.text_color,
+              backgroundColor: appearance.background_color,
+              padding: "0.1em 0.35em",
+              borderRadius: "0.15em",
+              lineHeight: 1.25,
+              textShadow: textOutline,
+              whiteSpace: "pre-line",
+            }}
+          >
+            {showsOwnAssStyling
+              ? "Styled (ASS) subtitles keep their own look —\nthis previews plain-text tracks only."
+              : "Like this, the dog ran across the yard."}
+          </span>
+        </div>
+      </div>
+      {showsOwnAssStyling && (
+        <p className="text-xs text-text-faint">
+          With “{ass === "no" ? "Respect the subtitle's own styling" : "Respect styling, but apply my font size/scale"}”
+          selected, styled (ASS/SSA) tracks won't actually look like this — only plain-text formats (SRT, etc.) do.
+          Choose an override mode above to preview styled tracks too.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SubtitleAppearanceSection() {
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  useEffect(() => {
+    getSettings()
+      .then(setSettings)
+      .catch(() => setSettings(DEFAULT_SETTINGS))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function persist(next: AppSettings) {
+    setSettings(next);
+    setSaveState("saving");
+    try {
+      await saveSettings(next);
+      setSaveState("saved");
+      setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  function persistAppearance(patch: Partial<SubtitleAppearance>) {
+    persist({ ...settings, subtitle_appearance: { ...settings.subtitle_appearance, ...patch } });
+  }
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-10">
+        <SectionHeader title="Subtitle appearance" />
+        <p className="text-text-muted">Loading…</p>
+      </div>
+    );
+  }
+
+  const appearance = settings.subtitle_appearance;
+  // background_color is stored/sent to mpv as "#AARRGGBB"; <input type="color">
+  // only handles "#RRGGBB", so alpha is edited as a separate 0-100 slider.
+  const backgroundHex = `#${appearance.background_color.slice(-6)}`;
+  const backgroundAlphaPercent = Math.round(
+    (parseInt(appearance.background_color.slice(1, 3) || "00", 16) / 255) * 100,
+  );
+
+  function setBackgroundHex(hex: string) {
+    const alphaHex = appearance.background_color.slice(1, 3) || "00";
+    persistAppearance({ background_color: `#${alphaHex}${hex.replace("#", "")}` });
+  }
+
+  function setBackgroundAlphaPercent(percent: number) {
+    const alphaHex = Math.round((percent / 100) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+    persistAppearance({ background_color: `#${alphaHex}${appearance.background_color.slice(-6)}` });
+  }
+
+  return (
+    <div className="flex flex-col gap-10">
+      <SectionHeader title="Subtitle appearance" />
+
+      <section className="flex flex-col gap-4">
+        <p className="text-xs text-text-faint">
+          Styled subtitle tracks (ASS/SSA — common on anime releases) carry their own font, size,
+          color, and position baked into the file. These settings can override that styling instead
+          of just the language.
+        </p>
+
+        <SubtitlePreview appearance={appearance} />
+
+        <div className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-5">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="ass-override" className="text-sm font-medium text-text-muted">
               Styled (ASS/SSA) subtitle handling
@@ -338,7 +615,7 @@ export default function SettingsScreen() {
               id="ass-override"
               value={appearance.ass_override}
               onChange={(e) => persistAppearance({ ass_override: e.currentTarget.value as AssOverrideMode })}
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+              className={selectClass}
             >
               <option value="no">Respect the subtitle's own styling (default)</option>
               <option value="scale">Respect styling, but apply my font size/scale below</option>
@@ -351,7 +628,7 @@ export default function SettingsScreen() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-5 border-t border-border pt-5">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="sub-font" className="text-sm font-medium text-text-muted">
                 Font
@@ -362,7 +639,7 @@ export default function SettingsScreen() {
                 value={appearance.font_family ?? ""}
                 onChange={(e) => persistAppearance({ font_family: e.currentTarget.value || null })}
                 placeholder="mpv default"
-                className="rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none focus:border-accent"
+                className={selectClass}
               />
               <datalist id="sub-font-options">
                 {FONT_FAMILY_OPTIONS.map((font) => (
@@ -382,6 +659,7 @@ export default function SettingsScreen() {
                 max={100}
                 value={appearance.font_size}
                 onChange={(e) => persistAppearance({ font_size: Number(e.currentTarget.value) })}
+                className="mt-2 accent-accent"
               />
             </div>
 
@@ -397,6 +675,7 @@ export default function SettingsScreen() {
                 step={0.1}
                 value={appearance.scale}
                 onChange={(e) => persistAppearance({ scale: Number(e.currentTarget.value) })}
+                className="mt-2 accent-accent"
               />
               <p className="text-xs text-text-faint">Also applies to styled subtitles mpv would otherwise leave alone.</p>
             </div>
@@ -412,6 +691,7 @@ export default function SettingsScreen() {
                 max={100}
                 value={appearance.vertical_position}
                 onChange={(e) => persistAppearance({ vertical_position: Number(e.currentTarget.value) })}
+                className="mt-2 accent-accent"
               />
             </div>
 
@@ -446,47 +726,216 @@ export default function SettingsScreen() {
                   max={100}
                   value={backgroundAlphaPercent}
                   onChange={(e) => setBackgroundAlphaPercent(Number(e.currentTarget.value))}
-                  className="flex-1"
+                  className="flex-1 accent-accent"
                 />
               </div>
             </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-border-color" className="text-sm font-medium text-text-muted">
+                Outline color
+              </label>
+              <input
+                id="sub-border-color"
+                type="color"
+                value={appearance.border_color}
+                onChange={(e) => persistAppearance({ border_color: e.currentTarget.value })}
+                className="h-9 w-full rounded-lg border border-border bg-surface"
+              />
+              <p className="text-xs text-text-faint">Ignored while the background box above has any opacity.</p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="sub-border-size" className="text-sm font-medium text-text-muted">
+                Outline size ({appearance.border_size}px)
+              </label>
+              <input
+                id="sub-border-size"
+                type="range"
+                min={0}
+                max={10}
+                step={0.5}
+                value={appearance.border_size}
+                onChange={(e) => persistAppearance({ border_size: Number(e.currentTarget.value) })}
+                className="mt-2 accent-accent"
+              />
+              <p className="text-xs text-text-faint">0 removes the outline entirely.</p>
+            </div>
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-text">
-            <input
-              type="checkbox"
-              checked={appearance.bold}
-              onChange={(e) => persistAppearance({ bold: e.currentTarget.checked })}
-            />
-            Bold
-          </label>
+          <div className="flex flex-col gap-3 border-t border-border pt-4">
+            <label className="flex items-center gap-2 text-sm text-text">
+              <input
+                type="checkbox"
+                checked={appearance.bold}
+                onChange={(e) => persistAppearance({ bold: e.currentTarget.checked })}
+              />
+              Bold
+            </label>
+
+            <label className="flex items-center gap-2 text-sm text-text">
+              <input
+                type="checkbox"
+                checked={appearance.ass_scale_border_and_shadow}
+                onChange={(e) => persistAppearance({ ass_scale_border_and_shadow: e.currentTarget.checked })}
+              />
+              Scale styled (ASS/SSA) subtitles' own outline/shadow along with Scale above
+            </label>
+            <p className="-mt-1 text-xs text-text-faint">
+              Only matters when styled subtitle handling above is set to respect the subtitle's own styling —
+              the override modes replace the outline with "Outline size" instead.
+            </p>
+          </div>
 
           <p className="text-xs text-text-faint" aria-live="polite">
             {saveState === "saving" && "Saving…"}
             {saveState === "saved" && "Saved. Takes effect next time you start playback."}
             {saveState === "error" && "Couldn't save settings."}
           </p>
-        </section>
+        </div>
+      </section>
+    </div>
+  );
+}
 
-        <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Account</h2>
-          {session && (
-            <p className="text-sm text-text-muted">
-              Signed in to <span className="text-text">{session.server.name}</span> (
-              {session.server.url})
-            </p>
-          )}
-          <div>
-            <Button variant="secondary" onClick={handleSwitchServer}>
-              Sign out / switch server
-            </Button>
+/** Formats an ISO date string the way the official web client's account page does. */
+function formatDate(iso: string | null): string | undefined {
+  if (!iso) return undefined;
+  return new Date(iso).toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** One label/value pair in the account facts grid. */
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.1em] text-text-faint">{label}</p>
+      <p className="text-[15px] font-medium text-text">{value}</p>
+    </div>
+  );
+}
+
+function AccountSection() {
+  const { session, logout } = useAuth();
+  const navigate = useNavigate();
+  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+  const [userInfoLoading, setUserInfoLoading] = useState(true);
+
+  useEffect(() => {
+    if (!session) return;
+    getUserInfo(session.api, session.userId)
+      .then(setUserInfo)
+      .catch(() => setUserInfo(null))
+      .finally(() => setUserInfoLoading(false));
+  }, [session]);
+
+  async function handleSwitchServer() {
+    await logout();
+    navigate("/servers", { replace: true });
+  }
+
+  const facts: Array<[string, string]> = [];
+  if (userInfo?.name) facts.push(["Username", userInfo.name]);
+  if (session) facts.push(["Server", session.server.name]);
+  if (userInfo) facts.push(["Role", userInfo.isAdministrator ? "Administrator" : "Standard user"]);
+  const lastLogin = formatDate(userInfo?.lastLoginDate ?? null);
+  if (lastLogin) facts.push(["Last sign-in", lastLogin]);
+
+  return (
+    <div className="flex flex-col gap-10">
+      <SectionHeader title="Account" />
+      <section className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-5">
+        <div className="flex items-center gap-4">
+          <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-accent/15 text-xl font-semibold text-accent">
+            {userInfo?.name?.[0]?.toUpperCase() ?? "?"}
           </div>
-        </section>
+          <div className="min-w-0">
+            <p className="truncate font-serif text-lg font-medium text-text">
+              {userInfoLoading ? "Loading…" : userInfo?.name ?? "Unknown user"}
+            </p>
+            {session && (
+              <p className="truncate text-sm text-text-muted">
+                {session.server.name} · {session.server.url}
+              </p>
+            )}
+          </div>
+        </div>
 
-        <section className="flex flex-col gap-1">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">About</h2>
-          <p className="text-sm text-text-muted">JellyPlayerr{version ? ` v${version}` : ""}</p>
-        </section>
+        {!userInfoLoading && facts.length > 0 && (
+          <div className="grid grid-cols-2 gap-4 border-t border-border pt-5 sm:grid-cols-4">
+            {facts.map(([label, value]) => (
+              <Fact key={label} label={label} value={value} />
+            ))}
+          </div>
+        )}
+
+        <div className="border-t border-border pt-5">
+          <Button variant="secondary" onClick={handleSwitchServer}>
+            Sign out / switch server
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Static footer on the menu screen — About has no settings of its own, so no subsection either. */
+function AboutFooter() {
+  const [version, setVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVersion()
+      .then(setVersion)
+      .catch(() => setVersion(null));
+  }, []);
+
+  return (
+    <div className="mt-auto flex flex-col items-center gap-0.5 pt-10 text-center">
+      <p className="text-xs font-medium text-text-muted">JellyPlayerr{version ? ` v${version}` : ""}</p>
+      <p className="text-xs text-text-faint">A dedicated Jellyfin client built with Tauri.</p>
+    </div>
+  );
+}
+
+export default function SettingsScreen() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // The active subsection lives in the URL (not just component state) so
+  // the app's regular back button — plain browser-history navigate(-1), via
+  // AppShell — steps subsection → menu → wherever Settings was opened from,
+  // the same as it does on every other screen, with no separate in-page
+  // back control needed here.
+  const active = searchParams.get("section") as SectionId | null;
+
+  return (
+    <AppShell>
+      <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-8 pb-10 pt-10">
+        {active === null ? (
+          <>
+            <h1 className="font-serif text-2xl font-medium tracking-tight text-text">Settings</h1>
+            <div className="flex flex-col gap-3">
+              {SECTIONS.map((section) => (
+                <SectionCard
+                  key={section.id}
+                  section={section}
+                  onOpen={() => navigate(`/settings?section=${section.id}`)}
+                />
+              ))}
+            </div>
+            <AboutFooter />
+          </>
+        ) : active === "playback" ? (
+          <PlaybackSection />
+        ) : active === "subtitles" ? (
+          <SubtitleAppearanceSection />
+        ) : (
+          <AccountSection />
+        )}
       </div>
     </AppShell>
   );

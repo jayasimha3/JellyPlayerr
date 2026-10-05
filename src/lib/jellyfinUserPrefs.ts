@@ -19,6 +19,26 @@ export async function getUserConfiguration(api: Api, userId: string): Promise<Us
   return res.data.Configuration ?? {};
 }
 
+/** The bits of the Jellyfin user profile the Account settings section shows. */
+export interface UserInfo {
+  name: string | null;
+  isAdministrator: boolean;
+  lastLoginDate: string | null;
+  lastActivityDate: string | null;
+}
+
+/** Fetches the signed-in user's profile info (name, role, recent activity) for display. */
+export async function getUserInfo(api: Api, userId: string): Promise<UserInfo> {
+  const res = await getUserApi(api).getUserById({ userId });
+  const user = res.data;
+  return {
+    name: user.Name ?? null,
+    isAdministrator: user.Policy?.IsAdministrator ?? false,
+    lastLoginDate: user.LastLoginDate ?? null,
+    lastActivityDate: user.LastActivityDate ?? null,
+  };
+}
+
 /**
  * Replaces the signed-in user's server-side configuration wholesale —
  * matches how the official web client's preferences pages save (they also

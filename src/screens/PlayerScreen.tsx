@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -37,6 +37,7 @@ import { getSettings, DEFAULT_SETTINGS, buildSubtitleMpvOptions, type AppSetting
 import { getUserConfiguration, SubtitlePlaybackMode, type UserConfiguration } from "../lib/jellyfinUserPrefs";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import "./PlayerScreen.css";
 
 const OBSERVED = [
@@ -49,6 +50,32 @@ const OBSERVED = [
 ] as const satisfies MpvObservableProperty[];
 
 const PROGRESS_REPORT_INTERVAL_MS = 10_000;
+
+// Small buffer after mpv's best available readiness signal before trusting
+// that a frame is actually visible on screen — see videoPainting's own
+// comment for the signal priority this backs up and why a pure signal
+// (video-reconfig) wasn't enough on its own: the VO reporting its render
+// surface is configured is still a step before the OS compositor has
+// necessarily put a frame on screen, so a small residual margin remains
+// even behind the best signal available. Deliberately short — this is a
+// backstop for compositor handoff jitter, not the primary mechanism
+// (video-reconfig/playback-restart are), so it shouldn't need to be large.
+const VIDEO_SETTLE_MS = 40;
+
+// Whether mpv currently has a live, initialized instance — module-scope
+// (not component state/ref) because mpv itself is a singleton tied to the
+// native window, not to any one mount of PlayerScreen: it can easily
+// outlive the component instance that created it (a track-switch reload
+// unmounts and remounts nothing, but a plain navigation away and back
+// unmounts/remounts the whole component while mpv, if not explicitly torn
+// down, keeps running). Set true right after init() succeeds, false right
+// after destroy() — read by the init effect below to skip a redundant
+// destroy() on a fresh mount where mpv was never started (or was already
+// cleanly torn down by the previous mount's own close path), which used to
+// run unconditionally and tore down + rebuilt mpv's embedded native window
+// every single time, flashing its surface, even when nothing needed
+// tearing down.
+let mpvLive = false;
 
 /**
  * Full-window playback screen: embeds mpv (via the Phase 3 spike's proven
@@ -87,6 +114,42 @@ export default function PlayerScreen() {
   const [muted, setMuted] = useState(false);
   const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // True the instant handleClose starts (set synchronously, before any
+  // await) — forces .player-stage back opaque immediately on close, ahead
+  // of destroy() tearing mpv down, so there's no frame where mpv's native
+  // surface is gone but the stage is still transparent. See .player-stage
+  // in PlayerScreen.css for why the stage itself (not .player-video-rect)
+  // is what toggles opacity.
+  const [closing, setClosing] = useState(false);
+  // True once mpv has actually configured/started painting real video — not
+  // merely that the loadfile command was accepted (status flips to
+  // "playing" as soon as that's ACKed, well before anything is on screen).
+  // Gating the stage's transparency on status alone left the whole
+  // resolve-PlaybackInfo/init/loadfile/demux/decode gap showing the raw
+  // desktop through the window, confirmed directly.
+  //
+  // Signal priority, earliest/most-specific first (arming is debounced to
+  // the first one that fires, see armVideoPaintingSoon):
+  //   1. "video-reconfig" — mpv's event for "the video output has
+  //      (re)configured its render surface for this file," i.e. the VO
+  //      itself, not just the decode/playback clock, is ready. Structurally
+  //      earlier/more specific than playback-restart for exactly the signal
+  //      we need (the thing that paints the window, not the thing that
+  //      advances the clock).
+  //   2. "playback-restart" — mpv's own event for "a frame is genuinely
+  //      flowing now," fired once decode/demux has truly resumed. Kept as a
+  //      fallback in case video-reconfig is ever skipped for some stream type.
+  //   3. first "time-pos" update — a playback-clock property, not a
+  //      frame-presented signal; last-resort backstop so the stage can never
+  //      get stuck opaque if both events above are somehow missed.
+  // Even the best of these (video-reconfig) only means the VO's render
+  // surface is configured, not that the OS compositor has actually put a
+  // frame on screen yet — confirmed directly that playback-restart/time-pos
+  // alone left a small residual flash. VIDEO_SETTLE_MS adds a short buffer
+  // after whichever signal fires first, to cover that last compositor-
+  // handoff gap without relying on a long fixed delay as the primary signal.
+  const [videoPainting, setVideoPainting] = useState(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const videoRectRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -120,6 +183,16 @@ export default function PlayerScreen() {
     (async () => {
       try {
         setStatus("loading");
+        setVideoPainting(false);
+        // Cancel any settle timer left armed from a previous load (a
+        // track-switch reload re-runs this effect without unmounting the
+        // component, so the cleanup function below never fires for it) —
+        // otherwise a timer armed just before the reload could fire mid-load
+        // and flip videoPainting true before the NEW stream has painted.
+        if (settleTimerRef.current) {
+          clearTimeout(settleTimerRef.current);
+          settleTimerRef.current = undefined;
+        }
         // Only fetched once per mount, not re-fetched on a track-switch
         // reload — the ref already holds the last-read value by then.
         if (reloadToken === 0) {
@@ -172,7 +245,16 @@ export default function PlayerScreen() {
         setSelectedSubtitleIndex(subtitleIndex);
         startReportedRef.current = false;
 
-        await destroy().catch(() => {});
+        // Only tear down an mpv instance that's actually live (see mpvLive's
+        // own comment) — this used to call destroy() unconditionally here,
+        // which tore down and rebuilt mpv's embedded native window on every
+        // single mount, even a fresh one with nothing to tear down, and
+        // that teardown+rebuild of mpv's own native surface is a flicker
+        // nothing on the CSS/webview side can smooth over.
+        if (mpvLive) {
+          await destroy().catch(() => {});
+          mpvLive = false;
+        }
         const config: MpvConfig = {
           initialOptions: {
             vo: "gpu-next",
@@ -184,8 +266,10 @@ export default function PlayerScreen() {
           observedProperties: OBSERVED,
         };
         await init(config);
+        mpvLive = true;
         if (cancelled) {
           await destroy().catch(() => {});
+          mpvLive = false;
           return;
         }
         await command("loadfile", [resolved.streamUrl]);
@@ -244,6 +328,21 @@ export default function PlayerScreen() {
       if (initialVolume != null) setVolume(initialVolume);
       if (initialMute != null) setMuted(initialMute);
 
+      // Schedules videoPainting -> true a short VIDEO_SETTLE_MS after the
+      // FIRST readiness signal to fire (video-reconfig, playback-restart, or
+      // time-pos, in that priority — see videoPainting's own comment).
+      // Guarded by the ref so later/repeat signals (time-pos fires on every
+      // position update, not just the first) don't keep pushing the timer
+      // back; only ever arms once per load, reset to undefined at the top
+      // of every new load/reload.
+      const armVideoPaintingSoon = () => {
+        if (settleTimerRef.current) return;
+        settleTimerRef.current = setTimeout(() => {
+          settleTimerRef.current = undefined;
+          setVideoPainting(true);
+        }, VIDEO_SETTLE_MS);
+      };
+
       unlisten = await observeProperties(OBSERVED, ({ name, data }) => {
         switch (name) {
           case "pause":
@@ -253,6 +352,13 @@ export default function PlayerScreen() {
             const pos = data ?? 0;
             setTimePos(pos);
             latestPositionRef.current = pos;
+            // Last-resort fallback readiness signal (see videoPainting's own
+            // comment for the full priority list) — only a backstop in case
+            // both video-reconfig and playback-restart are ever missed for
+            // some stream type, so the stage can never get stuck opaque
+            // forever. armVideoPaintingSoon no-ops if already armed, so this
+            // has no effect once an earlier signal has already fired.
+            armVideoPaintingSoon();
             if (!startReportedRef.current && session && itemId && playSessionId) {
               startReportedRef.current = true;
               reportPlaybackStart(
@@ -283,12 +389,25 @@ export default function PlayerScreen() {
           setStatus("error");
           setErrorMessage("Playback failed (mpv reported an error loading the stream).");
         }
+        // See videoPainting's own comment for the full signal-priority
+        // rationale. video-reconfig (the VO's render surface is configured)
+        // and playback-restart (decode/demux has truly resumed) are both
+        // handled identically here — armVideoPaintingSoon only acts on
+        // whichever fires first, so listing both costs nothing and means
+        // video-reconfig gets used whenever it's the earlier of the two.
+        if (event.event === "video-reconfig" || event.event === "playback-restart") {
+          armVideoPaintingSoon();
+        }
       });
     })();
 
     return () => {
       unlisten?.();
       unlistenEvents?.();
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = undefined;
+      }
     };
   }, [status, session, itemId, playSessionId, playMethod, mediaSource]);
 
@@ -348,10 +467,23 @@ export default function PlayerScreen() {
   }, [status]);
 
   const handleClose = useCallback(async () => {
+    // Go opaque *before* tearing mpv down — otherwise there's a frame where
+    // mpv's embedded surface is already destroyed but .player-stage is
+    // still transparent, exposing raw desktop through the (always-
+    // transparent, see tauri.conf.json) window underneath. This is a
+    // synchronous state update, so React applies it (and status is still
+    // "playing" — only `closing` changes) before any of the awaits below
+    // run, well ahead of destroy().
+    setClosing(true);
+
     // Exit fullscreen first, sequentially, and only if we're actually in
     // it — deliberately not an unmount effect (see toggleFullscreen's
     // comment on why that crashed before). Awaiting this before destroy()
     // keeps the two window-surface operations ordered rather than racing.
+    // No maximize-state juggling needed here (see the decorations effect
+    // below and toggleFullscreen's own comment) — the player's own window
+    // is decorated, so Windows reconciles maximized/fullscreen on its own
+    // the same way it always did pre-redesign.
     if (isFullscreen) {
       await getCurrentWindow().setFullscreen(false).catch(() => {});
     }
@@ -365,6 +497,7 @@ export default function PlayerScreen() {
       ).catch(() => {});
     }
     await destroy().catch(() => {});
+    mpvLive = false;
     const returnTo = searchParams.get("returnTo");
     navigate(returnTo || (itemId ? `/item/${itemId}` : "/"), { replace: true });
   }, [session, itemId, playSessionId, mediaSource, navigate, searchParams, isFullscreen]);
@@ -373,18 +506,65 @@ export default function PlayerScreen() {
   useEffect(() => {
     return () => {
       destroy().catch(() => {});
+      mpvLive = false;
     };
   }, []);
 
-  // Let the window's own background show through (transparent) only while
-  // this screen is mounted — see the body.player-active rule in App.css for
-  // why this is necessary even though .player-stage is already transparent.
+  // Restore native window decorations for the duration of this screen, and
+  // undo that on the way out — the rest of the app runs undecorated (see
+  // TitleBar.tsx/tauri.conf.json) for the custom titlebar, but that's what
+  // broke fullscreen here: an undecorated window's maximized state doesn't
+  // get reconciled with setFullscreen by Windows itself the way a decorated
+  // one's does (see toggleFullscreen's own comment for the full story —
+  // this was tried as an in-place unmaximize/remaximize dance first, which
+  // fixed the stuck-fullscreen bug but introduced a visible stutter of its
+  // own). The native titlebar this briefly brings back is a real, visible
+  // tradeoff (a ~30px strip at the top while windowed/maximized — gone
+  // again automatically once actually in fullscreen, since Windows hides
+  // the native titlebar for borderless/exclusive fullscreen on its own),
+  // accepted deliberately in exchange for a native, single-step,
+  // stutter-free maximize<->fullscreen transition.
+  //
+  // Plain mount/unmount, not gated on videoPainting/closing like
+  // body.player-active above — this has to be in place before the user can
+  // even reach the fullscreen button, not just once mpv has a frame up.
   useEffect(() => {
-    document.body.classList.add("player-active");
+    const win = getCurrentWindow();
+    win.setDecorations(true).catch(() => {});
+    return () => {
+      win.setDecorations(false).catch(() => {});
+    };
+  }, []);
+
+  // Let the window's own background show through (transparent) ONLY once mpv
+  // is actually painting a frame — the same videoPainting/closing readiness
+  // gate .player-stage itself uses (see its own state comment above), not
+  // merely "this screen is mounted". This used to be tied to mount/unmount
+  // alone, which was the actual cause of the every-open-after-the-first
+  // desktop flash: body sits underneath .player-stage, so the instant body
+  // went transparent on mount, the ONLY thing left opaque between the
+  // webview and the real (always-transparent-capable) native window was
+  // .player-stage's own fill — and there is a real stretch between mount
+  // and mpv's first painted frame (resolving PlaybackInfo, init(),
+  // loadfile(), demux/decode spin-up) where that stage fill is doing all
+  // the work alone. Gating body the same way .player-stage already is means
+  // body only ever goes transparent once there's truly something for it to
+  // reveal, so a timing seam at that moment has an opaque body backing it
+  // up instead of exposing the native window straight through.
+  // useLayoutEffect (not useEffect) so this class change lands in the same
+  // synchronous commit as the triggering render, before the browser gets a
+  // chance to paint an in-between frame.
+  useLayoutEffect(() => {
+    if (videoPainting && !closing) {
+      document.body.classList.add("player-active");
+    } else {
+      document.body.classList.remove("player-active");
+    }
+
     return () => {
       document.body.classList.remove("player-active");
     };
-  }, []);
+  }, [videoPainting, closing]);
 
   function showControlsTemporarily() {
     setControlsVisible(true);
@@ -421,6 +601,18 @@ export default function PlayerScreen() {
   // just when fullscreen was ever used. This mirrors the plugin's own
   // example app's Controls.tsx, which only calls setFullscreen from a
   // button click and never from a lifecycle effect.
+  //
+  // A plain setFullscreen is all this needs — see the decorations effect
+  // below for why. (It wasn't, briefly: once the custom titlebar made the
+  // window undecorated, Windows' own maximize geometry started winning
+  // over a plain setFullscreen(true) call made while maximized — the
+  // window just stayed at its maximized size, taskbar strip and all — and
+  // working around that undecorated-only quirk in here [unmaximize/
+  // remaximize around the call, DWM transition-animation suppression to
+  // hide the resulting two-step resize] traded that bug for a visible
+  // stutter. Restoring decorations for this screen's own window state
+  // fixes the root cause instead: a decorated window reconciles
+  // maximized/fullscreen on its own, same as it always did pre-redesign.)
   async function toggleFullscreen() {
     const next = !isFullscreen;
     await getCurrentWindow().setFullscreen(next);
@@ -475,12 +667,39 @@ export default function PlayerScreen() {
 
   if (!session) return null;
 
+  const seriesLabel = item?.Type === BaseItemKind.Episode ? item.SeriesName : undefined;
+  const tag = item?.Type === BaseItemKind.Episode ? episodeTag(item) : undefined;
+  const displayTitle =
+    item?.Type === BaseItemKind.Episode ? item.Name ?? seriesLabel : item?.Name;
+  // Chapter start times in seconds, for tick marks on the scrubber — skips
+  // the chapter at (or essentially at) 0:00, since a mark there would sit
+  // right under the thumb's resting position and add nothing.
+  const chapterMarks = (item?.Chapters ?? [])
+    .map((c) => ticksToSeconds(c.StartPositionTicks ?? 0))
+    .filter((seconds) => seconds > 0.5);
+  // Wall-clock time playback will reach the end, at today's rate (no
+  // allowance for pauses) — only meaningful once mpv has reported a real
+  // duration, and only shown while actually playing (frozen/misleading
+  // while paused, since the remaining-time countdown isn't advancing).
+  const endsAtLabel =
+    duration > 0 && !paused ? formatClockTime(new Date(Date.now() + (duration - timePos) * 1000)) : null;
+
+  // .player-stage is opaque by default and only turns transparent once mpv
+  // has actually delivered a real frame (videoPainting) and we're not in
+  // the process of closing — see the CSS comment on .player-stage, and
+  // videoPainting's own comment, for why this (not status, and not
+  // .player-video-rect, which must stay statically transparent) is what
+  // toggles.
+  const stageClasses = [
+    "player-stage",
+    videoPainting && !closing ? "stage-video-active" : "",
+    controlsVisible ? "" : "player-stage-cursor-hidden",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div
-      className={controlsVisible ? "player-stage" : "player-stage player-stage-cursor-hidden"}
-      onMouseMove={showControlsTemporarily}
-      onMouseLeave={() => setControlsVisible(false)}
-    >
+    <div className={stageClasses} onMouseMove={showControlsTemporarily} onMouseLeave={() => setControlsVisible(false)}>
       <div
         ref={videoRectRef}
         className="player-video-rect"
@@ -490,7 +709,19 @@ export default function PlayerScreen() {
         onClick={status === "playing" ? togglePause : undefined}
       />
 
-      {status === "loading" && (
+      {/* Shown for the whole stretch the stage stays opaque with nothing
+          to reveal yet — not just status === "loading" (PlaybackInfo/init/
+          loadfile), but also the gap right after status flips to
+          "playing" where mpv has accepted loadfile but hasn't actually
+          decoded/painted a frame yet (videoPainting still false). Without
+          this condition covering that second gap too, closing it (see
+          .player-stage's CSS comment) traded a desktop flash for a
+          same-length stretch of blank black screen with no feedback at
+          all, which is its own regression. Excludes status === "error":
+          videoPainting is also false there (it only ever becomes true via
+          a real time-pos update), but the error overlay below already
+          covers that case on its own. */}
+      {!videoPainting && !closing && status !== "error" && (
         <div className="player-overlay-message">Loading playback info…</div>
       )}
 
@@ -503,9 +734,24 @@ export default function PlayerScreen() {
 
       {status === "playing" && controlsVisible && (
         <div className="player-controls">
+          {/* Top: back button + a quiet title block — series name (muted,
+              small) above the episode/movie title (serif, same pairing as
+              HeroBanner), not a loud amber eyebrow row. */}
           <div className="player-controls-top">
-            <button onClick={handleClose}>← Back</button>
-            <span className="player-title">{item?.Name}</span>
+            <button className="player-icon-btn" onClick={handleClose} aria-label="Back">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <div className="player-title-block">
+              {seriesLabel && (
+                <span className="player-title-series">
+                  {seriesLabel}
+                  {tag && <span className="player-title-tag"> · {tag}</span>}
+                </span>
+              )}
+              <span className="player-title">{displayTitle}</span>
+            </div>
           </div>
 
           {activeMenu && trackMap && (
@@ -550,45 +796,143 @@ export default function PlayerScreen() {
             </div>
           )}
 
+          {/* Bottom: two rows. Row 1 is the transport buttons — skip-back10 /
+              play·pause / skip-forward10 grouped on the left, then on the
+              right mute + a volume slider, a divider, and tracks/fullscreen.
+              Row 2 is the scrubber alone on its own full-width row. */}
           <div className="player-controls-bottom">
-            <button onClick={() => seekRelative(-10)}>-10s</button>
-            <button onClick={togglePause}>{paused ? "▶" : "⏸"}</button>
-            <button onClick={() => seekRelative(10)}>+10s</button>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              value={timePos}
-              onChange={(e) => command("seek", [Number(e.currentTarget.value), "absolute"]).catch(() => {})}
-              className="player-seek-bar"
-            />
-            <span className="player-time">
-              {formatClock(timePos)} / {formatClock(duration)}
-            </span>
+            <div className="player-transport-row">
+              <div className="player-transport-group">
+                <button className="player-icon-btn" onClick={() => seekRelative(-10)} aria-label="Replay 10 seconds">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+                    <path d="M3 3v5h5" />
+                    <text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Inter" fontWeight="700">
+                      10
+                    </text>
+                  </svg>
+                </button>
+                <button className="player-icon-btn" onClick={togglePause} aria-label={paused ? "Play" : "Pause"}>
+                  {paused ? (
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style={{ marginLeft: 1 }}>
+                      <path d="M3 2.5v11l10-5.5-10-5.5z" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                      <rect x="3" y="2" width="3.2" height="12" rx="1" />
+                      <rect x="9.8" y="2" width="3.2" height="12" rx="1" />
+                    </svg>
+                  )}
+                </button>
+                <button className="player-icon-btn" onClick={() => seekRelative(10)} aria-label="Forward 10 seconds">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" transform="scale(-1,1)">
+                    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+                    <path d="M3 3v5h5" />
+                    <text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Inter" fontWeight="700" transform="scale(-1,1) translate(-24,0)">
+                      10
+                    </text>
+                  </svg>
+                </button>
+                {endsAtLabel && <span className="player-ends-at">Ends at {endsAtLabel}</span>}
+              </div>
 
-            <button onClick={toggleMute}>{muted || volume === 0 ? "🔇" : "🔊"}</button>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={muted ? 0 : volume}
-              onChange={(e) => handleVolumeChange(Number(e.currentTarget.value))}
-              className="player-volume-bar"
-            />
+              <div className="player-transport-group">
+                <button className="player-icon-btn" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
+                  {muted || volume === 0 ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                      <path d="M16 9l5 5M21 9l-5 5" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+                      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                    </svg>
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(Number(e.currentTarget.value))}
+                  className="player-volume-bar"
+                  aria-label="Volume"
+                  style={{ "--fill": `${muted ? 0 : volume}%` } as CSSProperties}
+                />
+                <div className="player-volume-divider" />
+                <button
+                  className={activeMenu === "audio" ? "player-icon-btn active" : "player-icon-btn"}
+                  onClick={() => setActiveMenu(activeMenu === "audio" ? null : "audio")}
+                  disabled={!trackMap || trackMap.audioOptions.length <= 1}
+                  aria-label="Audio track"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </button>
+                <button
+                  className={activeMenu === "subtitles" ? "player-icon-btn active" : "player-icon-btn"}
+                  onClick={() => setActiveMenu(activeMenu === "subtitles" ? null : "subtitles")}
+                  aria-label="Subtitles"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+                    <path d="M7 14.5h3M7 10.5h10M13.5 14.5h3.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button
+                  className="player-icon-btn"
+                  onClick={toggleFullscreen}
+                  aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                >
+                  {isFullscreen ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M9 3v4a2 2 0 0 1-2 2H3M15 3v4a2 2 0 0 0 2 2h4M9 21v-4a2 2 0 0 0-2-2H3M15 21v-4a2 2 0 0 1 2-2h4" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
 
-            <button
-              onClick={() => setActiveMenu(activeMenu === "audio" ? null : "audio")}
-              disabled={!trackMap || trackMap.audioOptions.length <= 1}
-              title="Audio track"
-            >
-              🎵
-            </button>
-            <button onClick={() => setActiveMenu(activeMenu === "subtitles" ? null : "subtitles")} title="Subtitles">
-              💬
-            </button>
-            <button onClick={toggleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
-              {isFullscreen ? "⤡" : "⤢"}
-            </button>
+            <div className="player-scrub-row">
+              <span className="player-time">{formatClock(timePos)}</span>
+              <div className="player-seek-wrap">
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 0}
+                  value={timePos}
+                  onChange={(e) => command("seek", [Number(e.currentTarget.value), "absolute"]).catch(() => {})}
+                  className="player-seek-bar"
+                  aria-label="Seek"
+                  style={{ "--fill": `${duration > 0 ? (timePos / duration) * 100 : 0}%` } as CSSProperties}
+                />
+                {/* Chapter tick marks, overlaid on top of the native range
+                    input — a plain range can't draw marks on its own track,
+                    so these are separate absolutely-positioned elements at
+                    each chapter's start, pointer-events:none so they don't
+                    intercept drags meant for the slider underneath. Skips
+                    a tick at 0:00 (the very start, where a mark would sit
+                    right on top of the thumb at rest) and requires a known
+                    duration to place them by percentage. */}
+                {duration > 0 &&
+                  chapterMarks.map((startSeconds, i) => (
+                    <div
+                      key={i}
+                      className="player-chapter-mark"
+                      style={{ left: `${(startSeconds / duration) * 100}%` }}
+                    />
+                  ))}
+              </div>
+              <span className="player-time player-time-end">{formatClock(duration)}</span>
+            </div>
           </div>
         </div>
       )}
@@ -603,4 +947,17 @@ function formatClock(seconds: number): string {
   const s = Math.floor(seconds % 60);
   const pad = (n: number) => String(n).padStart(2, "0");
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/** Wall-clock time of day, e.g. "9:47 PM" — locale-formatted, no seconds. */
+function formatClockTime(date: Date): string {
+  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/** "S2 · E4", mirroring HeroBanner's episodeTag — undefined when either number is missing. */
+function episodeTag(item: BaseItemDto): string | undefined {
+  const season = item.ParentIndexNumber;
+  const episode = item.IndexNumber;
+  if (season == null || episode == null) return undefined;
+  return `S${season} · E${episode}`;
 }

@@ -1,9 +1,11 @@
 import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
+import TitleBar from "./components/TitleBar";
 import ServerListScreen from "./screens/ServerListScreen";
 import ConnectServerScreen from "./screens/ConnectServerScreen";
 import LoginScreen from "./screens/LoginScreen";
 import HomeScreen from "./screens/HomeScreen";
+import LibrariesScreen from "./screens/LibrariesScreen";
 import LibraryScreen from "./screens/LibraryScreen";
 import ItemDetailScreen from "./screens/ItemDetailScreen";
 import SearchScreen from "./screens/SearchScreen";
@@ -35,6 +37,14 @@ function AppRoutes() {
         element={
           <RequireSession>
             <HomeScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/libraries"
+        element={
+          <RequireSession>
+            <LibrariesScreen />
           </RequireSession>
         }
       />
@@ -86,7 +96,14 @@ function App() {
   return (
     <AuthProvider>
       <HashRouter>
-        <AppRoutes />
+        <TitleBar />
+        {/* Pushes every screen down below the fixed titlebar. PlayerScreen
+            itself is unaffected: it's `position: fixed; inset: 0`, not part
+            of normal flow, and the titlebar is hidden outright while it's
+            mounted (body.player-active, see App.css). */}
+        <div className="app-content">
+          <AppRoutes />
+        </div>
       </HashRouter>
     </AuthProvider>
   );

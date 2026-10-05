@@ -63,6 +63,22 @@ pub struct SubtitleAppearance {
     /// measured from the top — 100 is mpv's own default, i.e. bottom).
     #[serde(default = "default_vertical_position")]
     pub vertical_position: u8,
+    /// mpv `sub-border-color`, as "#RRGGBB" — the text outline, distinct
+    /// from `background_color`'s solid caption box.
+    #[serde(default = "default_border_color")]
+    pub border_color: String,
+    /// mpv `sub-border-size`, in the same pixel-at-720p-reference units as
+    /// `font_size`. 0 disables the outline entirely.
+    #[serde(default = "default_border_size")]
+    pub border_size: f32,
+    /// mpv `sub-ass-force-style` toggle for `BorderStyle`/`Outline`/`Shadow`
+    /// — when true, an ASS track's own border/shadow sizes are scaled by
+    /// `scale` along with everything else instead of staying fixed at the
+    /// size the subtitle author set. Only has an effect when `ass_override`
+    /// is "no" or "scale" (otherwise the override already replaces the
+    /// ASS track's border/shadow with border_size).
+    #[serde(default)]
+    pub ass_scale_border_and_shadow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +108,12 @@ fn default_background_color() -> String {
 fn default_vertical_position() -> u8 {
     100
 }
+fn default_border_color() -> String {
+    "#000000".to_string()
+}
+fn default_border_size() -> f32 {
+    3.0
+}
 
 impl Default for SubtitleAppearance {
     fn default() -> Self {
@@ -104,6 +126,9 @@ impl Default for SubtitleAppearance {
             background_color: default_background_color(),
             bold: false,
             vertical_position: default_vertical_position(),
+            border_color: default_border_color(),
+            border_size: default_border_size(),
+            ass_scale_border_and_shadow: false,
         }
     }
 }

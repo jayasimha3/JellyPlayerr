@@ -102,7 +102,8 @@ export async function getLibraryItems(
   };
 }
 
-/** Full detail for a single item (movie, series, season, episode, ...). */
+/** Full detail for a single item (movie, series, season, episode, ...). getItem has no fields param — it always
+ *  returns the complete DTO, including People/Studios/Taglines that getItems callers must opt into. */
 export async function getItemDetail(api: Api, userId: string, itemId: string): Promise<BaseItemDto> {
   const res = await getLibraryApi(api).getItem({ userId, itemId });
   return res.data;
