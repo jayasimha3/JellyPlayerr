@@ -11,6 +11,12 @@ import ItemDetailScreen from "./screens/ItemDetailScreen";
 import SearchScreen from "./screens/SearchScreen";
 import PlayerScreen from "./screens/PlayerScreen";
 import SettingsScreen from "./screens/SettingsScreen";
+import SonarrScreen from "./screens/SonarrScreen";
+import SonarrSeriesDetailScreen from "./screens/SonarrSeriesDetailScreen";
+import SonarrActivityScreen from "./screens/SonarrActivityScreen";
+import RadarrScreen from "./screens/RadarrScreen";
+import RadarrMovieDetailScreen from "./screens/RadarrMovieDetailScreen";
+import RadarrActivityScreen from "./screens/RadarrActivityScreen";
 import MpvSpikeScreen from "./screens/MpvSpikeScreen";
 import "./App.css";
 
@@ -85,6 +91,54 @@ function AppRoutes() {
         element={
           <RequireSession>
             <SettingsScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/sonarr"
+        element={
+          <RequireSession>
+            <SonarrScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/sonarr/activity"
+        element={
+          <RequireSession>
+            <SonarrActivityScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/sonarr/series/:seriesId"
+        element={
+          <RequireSession>
+            <SonarrSeriesDetailScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/radarr"
+        element={
+          <RequireSession>
+            <RadarrScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/radarr/activity"
+        element={
+          <RequireSession>
+            <RadarrActivityScreen />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/radarr/movie/:movieId"
+        element={
+          <RequireSession>
+            <RadarrMovieDetailScreen />
           </RequireSession>
         }
       />

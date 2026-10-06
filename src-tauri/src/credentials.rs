@@ -60,3 +60,46 @@ pub fn delete_token_internal(server_id: &str) -> Result<(), String> {
         Err(e) => Err(format!("could not delete token from keychain: {e}")),
     }
 }
+
+// --- Arr-stack (Sonarr, Radarr) API keys ---
+//
+// Same OS-keychain storage as Jellyfin tokens above, just keyed by a fixed
+// per-integration name instead of a server id — there's only ever one
+// configured Sonarr/Radarr instance each (see arr_config.rs for their
+// non-secret base_urls). Shared by both integrations: callers pass
+// "sonarr" or "radarr" as `integration`.
+
+fn arr_entry_for(integration: &str) -> Result<Entry, String> {
+    Entry::new(SERVICE, &format!("arr-{integration}"))
+        .map_err(|e| format!("could not access OS keychain: {e}"))
+}
+
+/// Saves the API key for an arr-stack integration (e.g. "sonarr").
+#[tauri::command]
+pub fn save_arr_api_key(integration: String, api_key: String) -> Result<(), String> {
+    let entry = arr_entry_for(&integration)?;
+    entry
+        .set_password(&api_key)
+        .map_err(|e| format!("could not save API key to keychain: {e}"))
+}
+
+/// Retrieves the saved API key for an arr-stack integration, if any.
+#[tauri::command]
+pub fn get_arr_api_key(integration: String) -> Result<Option<String>, String> {
+    let entry = arr_entry_for(&integration)?;
+    match entry.get_password() {
+        Ok(key) => Ok(Some(key)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("could not read API key from keychain: {e}")),
+    }
+}
+
+/// Deletes the saved API key for an arr-stack integration, if any.
+#[tauri::command]
+pub fn delete_arr_api_key(integration: String) -> Result<(), String> {
+    let entry = arr_entry_for(&integration)?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(format!("could not delete API key from keychain: {e}")),
+    }
+}

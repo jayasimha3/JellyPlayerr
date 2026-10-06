@@ -22,6 +22,28 @@ import {
   type UserConfiguration,
   type UserInfo,
 } from "../lib/jellyfinUserPrefs";
+import {
+  getArrConfig,
+  saveArrConfig,
+  getSonarrApiKey,
+  saveSonarrApiKey,
+  deleteSonarrApiKey,
+  getRadarrApiKey,
+  saveRadarrApiKey,
+  deleteRadarrApiKey,
+  type ArrConfig,
+  type ArrServerConfig,
+} from "../lib/arrConfigStore";
+import {
+  testConnection as testSonarrConnection,
+  SonarrUnreachableError,
+  SonarrUnauthorizedError,
+} from "../lib/sonarr";
+import {
+  testConnection as testRadarrConnection,
+  RadarrUnreachableError,
+  RadarrUnauthorizedError,
+} from "../lib/radarr";
 import Button from "../components/ui/Button";
 import AppShell from "../components/AppShell";
 
@@ -46,7 +68,7 @@ import AppShell from "../components/AppShell";
  * the menu rather than a subsection.
  */
 
-type SectionId = "playback" | "subtitles" | "account";
+type SectionId = "playback" | "subtitles" | "connections" | "account";
 
 interface SectionDef {
   id: SectionId;
@@ -74,6 +96,18 @@ const SECTIONS: SectionDef[] = [
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="5" width="18" height="14" rx="2" />
         <path d="M6 14h4M12 14h6M6 10h12" strokeWidth="1.6" />
+      </svg>
+    ),
+  },
+  {
+    id: "connections",
+    title: "Server connections",
+    description: "Connect Sonarr and Radarr to manage monitoring and searches from JellyPlayerr.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="4" width="18" height="7" rx="1.5" />
+        <rect x="3" y="13" width="18" height="7" rx="1.5" />
+        <path d="M7 7.5h.01M7 16.5h.01" strokeWidth="2.2" />
       </svg>
     ),
   },
@@ -798,6 +832,257 @@ function SubtitleAppearanceSection() {
   );
 }
 
+type ConnectionTestState =
+  | { status: "idle" }
+  | { status: "testing" }
+  | { status: "success"; version: string }
+  | { status: "error"; message: string };
+
+/** Shared shape ArrConnectionCard needs to read/write one integration's slice of ArrConfig. */
+interface ArrIntegrationAdapter {
+  name: string;
+  urlPlaceholder: string;
+  apiKeyHint: string;
+  readConfig: (config: ArrConfig) => ArrServerConfig | null;
+  writeConfig: (config: ArrConfig, next: ArrServerConfig) => ArrConfig;
+  getApiKey: () => Promise<string | null>;
+  saveApiKey: (apiKey: string) => Promise<void>;
+  deleteApiKey: () => Promise<void>;
+  testConnection: (baseUrl: string, apiKey: string) => Promise<{ version: string }>;
+  isUnreachableError: (err: unknown) => boolean;
+  isUnauthorizedError: (err: unknown) => boolean;
+}
+
+const SONARR_ADAPTER: ArrIntegrationAdapter = {
+  name: "Sonarr",
+  urlPlaceholder: "http://localhost:8989",
+  apiKeyHint: "Found in Sonarr under Settings → General → Security",
+  readConfig: (config) => config.sonarr,
+  writeConfig: (config, next) => ({ ...config, sonarr: next }),
+  getApiKey: getSonarrApiKey,
+  saveApiKey: saveSonarrApiKey,
+  deleteApiKey: deleteSonarrApiKey,
+  testConnection: testSonarrConnection,
+  isUnreachableError: (err) => err instanceof SonarrUnreachableError,
+  isUnauthorizedError: (err) => err instanceof SonarrUnauthorizedError,
+};
+
+const RADARR_ADAPTER: ArrIntegrationAdapter = {
+  name: "Radarr",
+  urlPlaceholder: "http://localhost:7878",
+  apiKeyHint: "Found in Radarr under Settings → General → Security",
+  readConfig: (config) => config.radarr,
+  writeConfig: (config, next) => ({ ...config, radarr: next }),
+  getApiKey: getRadarrApiKey,
+  saveApiKey: saveRadarrApiKey,
+  deleteApiKey: deleteRadarrApiKey,
+  testConnection: testRadarrConnection,
+  isUnreachableError: (err) => err instanceof RadarrUnreachableError,
+  isUnauthorizedError: (err) => err instanceof RadarrUnauthorizedError,
+};
+
+/**
+ * One integration's connection form (URL, API key, enable toggle, test/save)
+ * — the merged Server connections section renders one of these per
+ * integration instead of each getting its own subsection. Takes the
+ * currently-saved ArrConfig from the parent (which owns the single shared
+ * load) and reports changes back up through onSaved, rather than each card
+ * loading/saving the whole ArrConfig independently — that's what caused the
+ * Sonarr/Radarr save-clobbers-the-other-one bug this component replaces.
+ */
+function ArrConnectionCard({
+  adapter,
+  config,
+  onSaved,
+}: {
+  adapter: ArrIntegrationAdapter;
+  config: ArrConfig;
+  onSaved: (next: ArrConfig) => void;
+}) {
+  const saved = adapter.readConfig(config);
+  const [loading, setLoading] = useState(true);
+  const [baseUrl, setBaseUrl] = useState(saved?.base_url ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [apiKeyDirty, setApiKeyDirty] = useState(false);
+  const [enabled, setEnabled] = useState(saved?.enabled ?? false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [testState, setTestState] = useState<ConnectionTestState>({ status: "idle" });
+
+  useEffect(() => {
+    adapter
+      .getApiKey()
+      .then((key) => setApiKey(key ?? ""))
+      .catch(() => setApiKey(""))
+      .finally(() => setLoading(false));
+    // Only on mount — the API key lives in the OS keychain, separate from
+    // the `config` prop, and isn't re-fetched just because a sibling card's
+    // save round-trips a new `config` object through this one too.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleTestConnection() {
+    if (!baseUrl.trim() || !apiKey.trim()) {
+      setTestState({ status: "error", message: "Enter both a URL and an API key first." });
+      return;
+    }
+    setTestState({ status: "testing" });
+    try {
+      const status = await adapter.testConnection(baseUrl.trim(), apiKey.trim());
+      setTestState({ status: "success", version: status.version });
+    } catch (err) {
+      if (adapter.isUnauthorizedError(err) || adapter.isUnreachableError(err)) {
+        setTestState({ status: "error", message: (err as Error).message });
+      } else {
+        setTestState({ status: "error", message: err instanceof Error ? err.message : "Connection failed." });
+      }
+    }
+  }
+
+  async function handleSave() {
+    setSaveState("saving");
+    try {
+      const nextConfig = adapter.writeConfig(config, { base_url: baseUrl.trim(), enabled });
+      await saveArrConfig(nextConfig);
+      if (apiKeyDirty) {
+        if (apiKey.trim()) {
+          await adapter.saveApiKey(apiKey.trim());
+        } else {
+          await adapter.deleteApiKey();
+        }
+        setApiKeyDirty(false);
+      }
+      onSaved(nextConfig);
+      setSaveState("saved");
+      setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  const idPrefix = adapter.name.toLowerCase();
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div>
+        <h2 className="font-serif text-lg font-medium tracking-tight text-text">{adapter.name}</h2>
+        <p className="mt-1 text-xs text-text-faint">
+          Connect JellyPlayerr to a {adapter.name} instance to manage monitoring and run searches
+          without leaving the app. The {adapter.name} tab stays hidden until this is configured and enabled.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${idPrefix}-url`} className="text-sm font-medium text-text-muted">
+            {adapter.name} URL
+          </label>
+          <input
+            id={`${idPrefix}-url`}
+            type="text"
+            value={baseUrl}
+            onChange={(e) => {
+              setBaseUrl(e.currentTarget.value);
+              setTestState({ status: "idle" });
+            }}
+            placeholder={adapter.urlPlaceholder}
+            className={selectClass}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${idPrefix}-api-key`} className="text-sm font-medium text-text-muted">
+            API key
+          </label>
+          <input
+            id={`${idPrefix}-api-key`}
+            type="password"
+            value={loading ? "" : apiKey}
+            onChange={(e) => {
+              setApiKey(e.currentTarget.value);
+              setApiKeyDirty(true);
+              setTestState({ status: "idle" });
+            }}
+            placeholder={loading ? "Loading…" : adapter.apiKeyHint}
+            disabled={loading}
+            autoComplete="off"
+            className={`${selectClass} disabled:opacity-50`}
+          />
+        </div>
+
+        <label className="flex items-center gap-2 border-t border-border pt-4 text-sm text-text">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
+          Enable the {adapter.name} tab and show detail-page controls
+        </label>
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button variant="secondary" onClick={handleTestConnection} disabled={testState.status === "testing"}>
+            {testState.status === "testing" ? "Testing…" : "Test connection"}
+          </Button>
+          <Button variant="primary" onClick={handleSave} disabled={saveState === "saving" || loading}>
+            {saveState === "saving" ? "Saving…" : "Save"}
+          </Button>
+          {testState.status === "success" && (
+            <p className="text-sm text-accent">
+              Connected — {adapter.name} v{testState.version}.
+            </p>
+          )}
+          {testState.status === "error" && <p className="text-sm text-danger">{testState.message}</p>}
+        </div>
+
+        <p className="text-xs text-text-faint" aria-live="polite">
+          {saveState === "saving" && "Saving…"}
+          {saveState === "saved" && "Saved."}
+          {saveState === "error" && `Couldn't save ${adapter.name} settings.`}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Merged Sonarr + Radarr connection settings: base URL (non-secret, plain
+ * JSON — see arr_config.rs) and API key (secret, OS keychain — see
+ * credentials.rs's arr_* commands) for each, mirroring the Jellyfin server/
+ * credential split. Unlike the Jellyfin/subtitle sections above, there's no
+ * server-side counterpart here — this is purely local app config for two
+ * external services, shown as one "Server connections" section (each as
+ * its own card via ArrConnectionCard) rather than a separate subsection per
+ * integration, since they're the same kind of thing and only going to grow
+ * in number.
+ *
+ * The ArrConfig load/save is owned here, once, and handed down to both
+ * cards — each card only ever patches its own slice (see
+ * ArrIntegrationAdapter.writeConfig) off of the latest config this component
+ * holds, so saving one integration can no longer clobber the other's
+ * already-saved settings.
+ */
+function ServerConnectionsSection() {
+  const [config, setConfig] = useState<ArrConfig | null>(null);
+
+  useEffect(() => {
+    getArrConfig()
+      .then(setConfig)
+      .catch(() => setConfig({ sonarr: null, radarr: null }));
+  }, []);
+
+  if (config === null) {
+    return (
+      <div className="flex flex-col gap-10">
+        <SectionHeader title="Server connections" />
+        <p className="text-text-muted">Loading…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-10">
+      <SectionHeader title="Server connections" />
+      <ArrConnectionCard adapter={SONARR_ADAPTER} config={config} onSaved={setConfig} />
+      <ArrConnectionCard adapter={RADARR_ADAPTER} config={config} onSaved={setConfig} />
+    </div>
+  );
+}
+
 /** Formats an ISO date string the way the official web client's account page does. */
 function formatDate(iso: string | null): string | undefined {
   if (!iso) return undefined;
@@ -933,6 +1218,8 @@ export default function SettingsScreen() {
           <PlaybackSection />
         ) : active === "subtitles" ? (
           <SubtitleAppearanceSection />
+        ) : active === "connections" ? (
+          <ServerConnectionsSection />
         ) : (
           <AccountSection />
         )}

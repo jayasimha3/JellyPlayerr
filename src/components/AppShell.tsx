@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
+import { getArrConfig } from "../lib/arrConfigStore";
+import SonarrIcon from "./sonarr/SonarrIcon";
+import RadarrIcon from "./radarr/RadarrIcon";
 
 interface NavItem {
   to: string;
@@ -11,7 +14,7 @@ interface NavItem {
   activeMatch: (path: string) => boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const BASE_NAV_ITEMS: NavItem[] = [
   {
     to: "/",
     label: "Home",
@@ -37,6 +40,22 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+/** Hidden until Sonarr is configured+enabled in Settings (see arrConfigStore) — no point showing a tab for an unset-up integration. */
+const SONARR_NAV_ITEM: NavItem = {
+  to: "/sonarr",
+  label: "Sonarr",
+  activeMatch: (path) => path.startsWith("/sonarr"),
+  icon: <SonarrIcon />,
+};
+
+/** Same gating as SONARR_NAV_ITEM, for Radarr. */
+const RADARR_NAV_ITEM: NavItem = {
+  to: "/radarr",
+  label: "Radarr",
+  activeMatch: (path) => path.startsWith("/radarr"),
+  icon: <RadarrIcon />,
+};
+
 /**
  * Persistent left icon rail (Home / Library / Settings) plus a search field
  * that floats over each page's own content rather than occupying its own
@@ -60,13 +79,43 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
+  const [sonarrEnabled, setSonarrEnabled] = useState(false);
+  const [radarrEnabled, setRadarrEnabled] = useState(false);
   // Home is the app's root destination — there's nothing meaningful within
   // the app to go back to from there, so the back button is hidden there.
   const showBackButton = location.pathname !== "/";
   // Settings has no use for a global media search (it's a self-contained
   // menu/subsection flow), so just the search field is hidden there — the
-  // back button above still applies normally.
-  const isSettings = location.pathname === "/settings";
+  // back button above still applies normally. Sonarr/Radarr screens are
+  // hidden for the same reason: they're searching that integration's own
+  // list (see each screen's own search field), not the Jellyfin library
+  // this bar queries, so showing both would be confusing with no shared
+  // behavior.
+  const hideSearch =
+    location.pathname === "/settings" ||
+    location.pathname.startsWith("/sonarr") ||
+    location.pathname.startsWith("/radarr");
+  const navItems = [
+    ...BASE_NAV_ITEMS,
+    ...(sonarrEnabled ? [SONARR_NAV_ITEM] : []),
+    ...(radarrEnabled ? [RADARR_NAV_ITEM] : []),
+  ];
+
+  useEffect(() => {
+    // Re-checked on every route change (cheap — one local JSON read, no
+    // network) rather than once at mount, so toggling the setting in
+    // Settings and navigating away makes the tab appear/disappear
+    // immediately without a full app reload.
+    getArrConfig()
+      .then((config) => {
+        setSonarrEnabled(config.sonarr?.enabled ?? false);
+        setRadarrEnabled(config.radarr?.enabled ?? false);
+      })
+      .catch(() => {
+        setSonarrEnabled(false);
+        setRadarrEnabled(false);
+      });
+  }, [location.pathname]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -102,7 +151,7 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
           straight for most of its length and curving only at the top. */}
       <nav className="flex h-full w-16 flex-shrink-0 flex-col items-center bg-surface py-4.5">
         <div className="flex flex-1 flex-col gap-1.5">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = item.activeMatch(location.pathname);
             return (
               <Link
@@ -180,7 +229,7 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
               </svg>
             </button>
           )}
-          {!isSettings && (
+          {!hideSearch && (
             <form onSubmit={handleSearchSubmit} className="min-w-0 flex-1">
               <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
