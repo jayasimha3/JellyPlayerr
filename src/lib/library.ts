@@ -102,6 +102,31 @@ export async function getLibraryItems(
   };
 }
 
+/**
+ * Same as getLibraryItems with a search term, but also pulls ProviderIds
+ * (TMDB/TVDB ids) — not part of DEFAULT_FIELDS since no other caller needs
+ * the extra payload. The Jellyseerr search integration (useMediaSearch)
+ * uses this to tell whether a Jellyseerr/TMDB hit is something already in
+ * the Jellyfin library, by matching TMDB ids rather than titles.
+ */
+export async function searchLibraryItems(
+  api: Api,
+  userId: string,
+  searchTerm: string,
+  limit = 20,
+): Promise<BaseItemDto[]> {
+  const res = await getLibraryApi(api).getItems({
+    userId,
+    searchTerm,
+    recursive: true,
+    includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series],
+    limit,
+    fields: [...DEFAULT_FIELDS, ItemFields.ProviderIds],
+    enableImages: true,
+  });
+  return res.data.Items ?? [];
+}
+
 /** Full detail for a single item (movie, series, season, episode, ...). getItem has no fields param — it always
  *  returns the complete DTO, including People/Studios/Taglines that getItems callers must opt into. */
 export async function getItemDetail(api: Api, userId: string, itemId: string): Promise<BaseItemDto> {

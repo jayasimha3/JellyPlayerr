@@ -1,9 +1,14 @@
-//! Persistence for arr-stack (Sonarr, Radarr) server config.
+//! Persistence for arr-stack (Sonarr, Radarr) and Jellyseerr server config.
 //!
 //! Same shape as `servers.rs` — base URL is non-secret and lives in a plain
 //! JSON file under the app's config directory. The API key is secret and
 //! never touches this file; it's stored separately via the OS keychain
 //! (see `arr_credentials.rs`), same split as Jellyfin's servers.rs/credentials.rs.
+//! Jellyseerr isn't technically part of the "arr stack", but it reuses this
+//! same base_url+enabled shape and the same keychain-key convention
+//! (credentials.rs's arr_* commands are already generic over an
+//! `integration` string), so it rides along in this one file rather than
+//! duplicating the config plumbing for a third time.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -26,6 +31,8 @@ pub struct ArrConfig {
     pub sonarr: Option<ArrServerConfig>,
     #[serde(default)]
     pub radarr: Option<ArrServerConfig>,
+    #[serde(default)]
+    pub jellyseerr: Option<ArrServerConfig>,
 }
 
 fn arr_config_file_path(app: &AppHandle) -> Result<PathBuf, String> {

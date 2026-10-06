@@ -31,6 +31,9 @@ import {
   getRadarrApiKey,
   saveRadarrApiKey,
   deleteRadarrApiKey,
+  getJellyseerrApiKey,
+  saveJellyseerrApiKey,
+  deleteJellyseerrApiKey,
   type ArrConfig,
   type ArrServerConfig,
 } from "../lib/arrConfigStore";
@@ -44,6 +47,11 @@ import {
   RadarrUnreachableError,
   RadarrUnauthorizedError,
 } from "../lib/radarr";
+import {
+  testConnection as testJellyseerrConnection,
+  JellyseerrUnreachableError,
+  JellyseerrUnauthorizedError,
+} from "../lib/jellyseerr";
 import Button from "../components/ui/Button";
 import AppShell from "../components/AppShell";
 
@@ -102,7 +110,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: "connections",
     title: "Server connections",
-    description: "Connect Sonarr and Radarr to manage monitoring and searches from JellyPlayerr.",
+    description: "Connect Sonarr, Radarr, and Jellyseerr to manage monitoring, searches, and requests from JellyPlayerr.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="4" width="18" height="7" rx="1.5" />
@@ -841,6 +849,10 @@ type ConnectionTestState =
 /** Shared shape ArrConnectionCard needs to read/write one integration's slice of ArrConfig. */
 interface ArrIntegrationAdapter {
   name: string;
+  /** What enabling this integration actually turns on in the rest of the app — shown under the card's heading. */
+  enabledDescription: string;
+  /** Short form of the same fact, for the enable checkbox's own label. */
+  enabledLabel: string;
   urlPlaceholder: string;
   apiKeyHint: string;
   readConfig: (config: ArrConfig) => ArrServerConfig | null;
@@ -855,6 +867,8 @@ interface ArrIntegrationAdapter {
 
 const SONARR_ADAPTER: ArrIntegrationAdapter = {
   name: "Sonarr",
+  enabledDescription: "The Sonarr tab stays hidden until this is configured and enabled.",
+  enabledLabel: "Enable the Sonarr tab and show detail-page controls",
   urlPlaceholder: "http://localhost:8989",
   apiKeyHint: "Found in Sonarr under Settings → General → Security",
   readConfig: (config) => config.sonarr,
@@ -869,6 +883,8 @@ const SONARR_ADAPTER: ArrIntegrationAdapter = {
 
 const RADARR_ADAPTER: ArrIntegrationAdapter = {
   name: "Radarr",
+  enabledDescription: "The Radarr tab stays hidden until this is configured and enabled.",
+  enabledLabel: "Enable the Radarr tab and show detail-page controls",
   urlPlaceholder: "http://localhost:7878",
   apiKeyHint: "Found in Radarr under Settings → General → Security",
   readConfig: (config) => config.radarr,
@@ -879,6 +895,29 @@ const RADARR_ADAPTER: ArrIntegrationAdapter = {
   testConnection: testRadarrConnection,
   isUnreachableError: (err) => err instanceof RadarrUnreachableError,
   isUnauthorizedError: (err) => err instanceof RadarrUnauthorizedError,
+};
+
+/**
+ * Unlike Sonarr/Radarr, Jellyseerr has no dedicated nav tab (see the search
+ * dropdown integration) — enabling it only turns on the "Not in your
+ * library" section of search results. enabledDescription says so instead
+ * of ArrConnectionCard's generic "the {name} tab stays hidden" copy, which
+ * would be wrong here.
+ */
+const JELLYSEERR_ADAPTER: ArrIntegrationAdapter = {
+  name: "Jellyseerr",
+  enabledDescription: "Search results stay Jellyfin-only until this is configured and enabled.",
+  enabledLabel: "Enable Jellyseerr results and requests in search",
+  urlPlaceholder: "http://localhost:5055",
+  apiKeyHint: "Found in Jellyseerr under Settings → General → API Key",
+  readConfig: (config) => config.jellyseerr,
+  writeConfig: (config, next) => ({ ...config, jellyseerr: next }),
+  getApiKey: getJellyseerrApiKey,
+  saveApiKey: saveJellyseerrApiKey,
+  deleteApiKey: deleteJellyseerrApiKey,
+  testConnection: testJellyseerrConnection,
+  isUnreachableError: (err) => err instanceof JellyseerrUnreachableError,
+  isUnauthorizedError: (err) => err instanceof JellyseerrUnauthorizedError,
 };
 
 /**
@@ -967,7 +1006,7 @@ function ArrConnectionCard({
         <h2 className="font-serif text-lg font-medium tracking-tight text-text">{adapter.name}</h2>
         <p className="mt-1 text-xs text-text-faint">
           Connect JellyPlayerr to a {adapter.name} instance to manage monitoring and run searches
-          without leaving the app. The {adapter.name} tab stays hidden until this is configured and enabled.
+          without leaving the app. {adapter.enabledDescription}
         </p>
       </div>
 
@@ -1011,7 +1050,7 @@ function ArrConnectionCard({
 
         <label className="flex items-center gap-2 border-t border-border pt-4 text-sm text-text">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
-          Enable the {adapter.name} tab and show detail-page controls
+          {adapter.enabledLabel}
         </label>
 
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
@@ -1040,20 +1079,20 @@ function ArrConnectionCard({
 }
 
 /**
- * Merged Sonarr + Radarr connection settings: base URL (non-secret, plain
- * JSON — see arr_config.rs) and API key (secret, OS keychain — see
- * credentials.rs's arr_* commands) for each, mirroring the Jellyfin server/
- * credential split. Unlike the Jellyfin/subtitle sections above, there's no
- * server-side counterpart here — this is purely local app config for two
- * external services, shown as one "Server connections" section (each as
- * its own card via ArrConnectionCard) rather than a separate subsection per
- * integration, since they're the same kind of thing and only going to grow
- * in number.
+ * Merged Sonarr + Radarr + Jellyseerr connection settings: base URL
+ * (non-secret, plain JSON — see arr_config.rs) and API key (secret, OS
+ * keychain — see credentials.rs's arr_* commands) for each, mirroring the
+ * Jellyfin server/credential split. Unlike the Jellyfin/subtitle sections
+ * above, there's no server-side counterpart here — this is purely local
+ * app config for external services, shown as one "Server connections"
+ * section (each as its own card via ArrConnectionCard) rather than a
+ * separate subsection per integration, since they're the same kind of
+ * thing and only going to grow in number.
  *
- * The ArrConfig load/save is owned here, once, and handed down to both
- * cards — each card only ever patches its own slice (see
+ * The ArrConfig load/save is owned here, once, and handed down to every
+ * card — each card only ever patches its own slice (see
  * ArrIntegrationAdapter.writeConfig) off of the latest config this component
- * holds, so saving one integration can no longer clobber the other's
+ * holds, so saving one integration can no longer clobber another's
  * already-saved settings.
  */
 function ServerConnectionsSection() {
@@ -1062,7 +1101,7 @@ function ServerConnectionsSection() {
   useEffect(() => {
     getArrConfig()
       .then(setConfig)
-      .catch(() => setConfig({ sonarr: null, radarr: null }));
+      .catch(() => setConfig({ sonarr: null, radarr: null, jellyseerr: null }));
   }, []);
 
   if (config === null) {
@@ -1079,6 +1118,7 @@ function ServerConnectionsSection() {
       <SectionHeader title="Server connections" />
       <ArrConnectionCard adapter={SONARR_ADAPTER} config={config} onSaved={setConfig} />
       <ArrConnectionCard adapter={RADARR_ADAPTER} config={config} onSaved={setConfig} />
+      <ArrConnectionCard adapter={JELLYSEERR_ADAPTER} config={config} onSaved={setConfig} />
     </div>
   );
 }

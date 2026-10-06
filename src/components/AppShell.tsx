@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { getArrConfig } from "../lib/arrConfigStore";
+import { useJellyseerrConnection } from "../lib/useJellyseerrConnection";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
+import SearchDropdown from "./search/SearchDropdown";
 
 interface NavItem {
   to: string;
@@ -75,12 +77,15 @@ interface AppShellProps {
 }
 
 export default function AppShell({ children, fullBleed = false }: AppShellProps) {
-  const { logout } = useAuth();
+  const { logout, session } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
   const [sonarrEnabled, setSonarrEnabled] = useState(false);
   const [radarrEnabled, setRadarrEnabled] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const { connection: jellyseerrConnection } = useJellyseerrConnection();
   // Home is the app's root destination — there's nothing meaningful within
   // the app to go back to from there, so the back button is hidden there.
   const showBackButton = location.pathname !== "/";
@@ -120,12 +125,38 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     setSearchTerm(location.pathname === "/search" ? params.get("q") ?? "" : "");
+    setDropdownOpen(false);
   }, [location]);
+
+  // Closes the live-results dropdown on an outside click or Escape — the
+  // dropdown itself stops propagation on its own clicks (see
+  // SearchDropdown's onMouseDown), so this only ever fires for a genuine
+  // click elsewhere in the window.
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      if (!searchContainerRef.current?.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setDropdownOpen(false);
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [dropdownOpen]);
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
     const term = searchTerm.trim();
-    if (term) navigate(`/search?q=${encodeURIComponent(term)}`);
+    if (term) {
+      navigate(`/search?q=${encodeURIComponent(term)}`);
+      setDropdownOpen(false);
+    }
   }
 
   async function handleLogout() {
@@ -230,20 +261,32 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
             </button>
           )}
           {!hideSearch && (
-            <form onSubmit={handleSearchSubmit} className="min-w-0 flex-1">
-              <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M21 21l-4.3-4.3" />
-                </svg>
-                <input
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                  placeholder="Search movies, shows, people…"
-                  className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
+            <div ref={searchContainerRef} className="relative min-w-0 flex-1">
+              <form onSubmit={handleSearchSubmit}>
+                <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M21 21l-4.3-4.3" />
+                  </svg>
+                  <input
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.currentTarget.value)}
+                    onFocus={() => setDropdownOpen(true)}
+                    placeholder="Search movies, shows, people…"
+                    className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
+                  />
+                </div>
+              </form>
+              {dropdownOpen && searchTerm.trim() && session && (
+                <SearchDropdown
+                  api={session.api}
+                  userId={session.userId}
+                  query={searchTerm}
+                  jellyseerrConnection={jellyseerrConnection}
+                  onNavigate={() => setDropdownOpen(false)}
                 />
-              </div>
-            </form>
+              )}
+            </div>
           )}
         </div>
         <main

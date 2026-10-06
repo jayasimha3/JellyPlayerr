@@ -1,5 +1,6 @@
 mod arr_config;
 mod credentials;
+mod jellyseerr;
 mod radarr;
 mod servers;
 mod settings;
@@ -70,6 +71,12 @@ pub fn run() {
             radarr::radarr_get_root_folders,
             radarr::radarr_get_tags,
             radarr::radarr_create_tag,
+            jellyseerr::jellyseerr_test_connection,
+            jellyseerr::jellyseerr_search,
+            jellyseerr::jellyseerr_get_movie_details,
+            jellyseerr::jellyseerr_get_tv_details,
+            jellyseerr::jellyseerr_request_movie,
+            jellyseerr::jellyseerr_request_tv,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
