@@ -13,7 +13,7 @@ This is a rebuild — an earlier attempt forked [FluentFin](https://github.com/i
 
 ## Scope (v1)
 
-Jellyfin server connection, browsing, and playback (direct play/stream/transcode, audio/subtitle track selection, resume). Radarr/Sonarr/Prowlarr/Jellyseerr integration is intentionally deferred to a later phase.
+Jellyfin server connection, browsing, and playback (direct play/stream/transcode, audio/subtitle track selection, resume), plus Sonarr/Radarr (own nav tabs) and Seerr (folded into the search bar) integration.
 
 ## Development
 
@@ -48,4 +48,4 @@ Produces an NSIS installer under `src-tauri/target/release/bundle/nsis/`.
 
 ## Status
 
-Connection/auth, library browsing, and playback are implemented. Settings (playback language preferences, sign out/switch server) and installer packaging are in place. Remaining: a full UI/theming pass (planned separately), and Radarr/Sonarr/Prowlarr/Jellyseerr integration (deferred, out of v1 scope).
+Connection/auth, library browsing, and playback are implemented. Settings (playback language preferences, sign out/switch server) and installer packaging are in place. Sonarr, Radarr, and Seerr integration are also in. Remaining: a full UI/theming pass (planned separately), and a Prowlarr integration (deferred, out of v1 scope).

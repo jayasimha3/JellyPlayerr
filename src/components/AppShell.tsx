@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { getArrConfig } from "../lib/arrConfigStore";
-import { useJellyseerrConnection } from "../lib/useJellyseerrConnection";
+import { FullBleedContext } from "../lib/FullBleedContext";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
-import SearchDropdown from "./search/SearchDropdown";
 
 interface NavItem {
   to: string;
@@ -59,33 +58,54 @@ const RADARR_NAV_ITEM: NavItem = {
 };
 
 /**
+ * Hidden until Seerr is configured+enabled (same gating as Sonarr/Radarr).
+ * Unlike those two, Seerr's own discovery/request-creation flow stays
+ * folded into the search bar (see useSeerrConnection's doc comment) — this
+ * tab is only for managing requests already made, which is a distinct
+ * list/table workflow that doesn't fit inside search.
+ */
+const REQUESTS_NAV_ITEM: NavItem = {
+  to: "/requests",
+  label: "Requests",
+  activeMatch: (path) => path.startsWith("/requests"),
+  icon: (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M9 12l2 2 4-4" />
+      <circle cx="12" cy="12" r="9" />
+    </svg>
+  ),
+};
+
+/**
  * Persistent left icon rail (Home / Library / Settings) plus a search field
  * that floats over each page's own content rather than occupying its own
- * header strip, wrapping every signed-in screen. "Editorial Cinema" shell:
- * thin rail in the manner of an editor's tool dock; page content (e.g.
- * Home's hero) can run all the way up to the top of the window, with
- * search layered on top of it.
+ * header strip. "Editorial Cinema" shell: thin rail in the manner of an
+ * editor's tool dock; page content (e.g. Home's hero) can run all the way
+ * up to the top of the window, with search layered on top of it.
+ *
+ * Mounted exactly once as a layout route (see App.tsx) wrapping every
+ * signed-in screen via <Outlet/>, rather than instantiated fresh inside
+ * each screen as it used to be — a screen-owned <AppShell> remounted this
+ * entire rail+search-bar chrome on every navigation, which dropped the
+ * search input's focus/cursor position on every keystroke once the search
+ * bar started navigating live (see useFullBleed.ts for the follow-on
+ * problem that split out of fixing this: fullBleed used to be a plain
+ * prop a screen passed to its own <AppShell>, which no longer works now
+ * that AppShell doesn't wrap individual screens).
  */
-interface AppShellProps {
-  children: ReactNode;
-  /**
-   * Skips main's default page padding so content (e.g. Home's hero) can
-   * run flush to the top/sides of the window, underneath the floating
-   * search field. The caller is then responsible for its own margins.
-   */
-  fullBleed?: boolean;
-}
-
-export default function AppShell({ children, fullBleed = false }: AppShellProps) {
-  const { logout, session } = useAuth();
+export default function AppShell() {
+  const { logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
   const [sonarrEnabled, setSonarrEnabled] = useState(false);
   const [radarrEnabled, setRadarrEnabled] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
-  const { connection: jellyseerrConnection } = useJellyseerrConnection();
+  const [seerrEnabled, setSeerrEnabled] = useState(false);
+  const [fullBleed, setFullBleed] = useState(false);
+  // Where to return to when the search box is cleared — captured the moment
+  // the user starts typing from a non-/search screen, so clearing the box
+  // lands them back where they were instead of on an empty /search page.
+  const returnToRef = useRef<string | null>(null);
   // Home is the app's root destination — there's nothing meaningful within
   // the app to go back to from there, so the back button is hidden there.
   const showBackButton = location.pathname !== "/";
@@ -95,15 +115,19 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
   // hidden for the same reason: they're searching that integration's own
   // list (see each screen's own search field), not the Jellyfin library
   // this bar queries, so showing both would be confusing with no shared
-  // behavior.
+  // behavior. Requests is hidden too — it's a Seerr-specific status list
+  // with its own filter pills, not something the Jellyfin library search
+  // has any bearing on.
   const hideSearch =
     location.pathname === "/settings" ||
     location.pathname.startsWith("/sonarr") ||
-    location.pathname.startsWith("/radarr");
+    location.pathname.startsWith("/radarr") ||
+    location.pathname.startsWith("/requests");
   const navItems = [
     ...BASE_NAV_ITEMS,
     ...(sonarrEnabled ? [SONARR_NAV_ITEM] : []),
     ...(radarrEnabled ? [RADARR_NAV_ITEM] : []),
+    ...(seerrEnabled ? [REQUESTS_NAV_ITEM] : []),
   ];
 
   useEffect(() => {
@@ -115,47 +139,36 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
       .then((config) => {
         setSonarrEnabled(config.sonarr?.enabled ?? false);
         setRadarrEnabled(config.radarr?.enabled ?? false);
+        setSeerrEnabled(config.seerr?.enabled ?? false);
       })
       .catch(() => {
         setSonarrEnabled(false);
         setRadarrEnabled(false);
+        setSeerrEnabled(false);
       });
   }, [location.pathname]);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    setSearchTerm(location.pathname === "/search" ? params.get("q") ?? "" : "");
-    setDropdownOpen(false);
+    if (location.pathname === "/search") {
+      const params = new URLSearchParams(location.search);
+      setSearchTerm(params.get("q") ?? "");
+    } else {
+      setSearchTerm("");
+      // Not on /search — this is a fresh landing spot to return to once the
+      // user starts typing and later clears the box again.
+      returnToRef.current = `${location.pathname}${location.search}`;
+    }
   }, [location]);
 
-  // Closes the live-results dropdown on an outside click or Escape — the
-  // dropdown itself stops propagation on its own clicks (see
-  // SearchDropdown's onMouseDown), so this only ever fires for a genuine
-  // click elsewhere in the window.
-  useEffect(() => {
-    if (!dropdownOpen) return;
-    function handlePointerDown(e: MouseEvent) {
-      if (!searchContainerRef.current?.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    }
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setDropdownOpen(false);
-    }
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [dropdownOpen]);
-
-  function handleSearchSubmit(e: FormEvent) {
-    e.preventDefault();
-    const term = searchTerm.trim();
+  function handleSearchChange(value: string) {
+    setSearchTerm(value);
+    const term = value.trim();
     if (term) {
-      navigate(`/search?q=${encodeURIComponent(term)}`);
-      setDropdownOpen(false);
+      navigate(`/search?q=${encodeURIComponent(term)}`, { replace: location.pathname === "/search" });
+    } else if (location.pathname === "/search") {
+      // Cleared back to empty — return to wherever the user was before
+      // they started searching, instead of lingering on an empty results page.
+      navigate(returnToRef.current ?? "/", { replace: true });
     }
   }
 
@@ -261,31 +274,31 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
             </button>
           )}
           {!hideSearch && (
-            <div ref={searchContainerRef} className="relative min-w-0 flex-1">
-              <form onSubmit={handleSearchSubmit}>
-                <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="M21 21l-4.3-4.3" />
-                  </svg>
-                  <input
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.currentTarget.value)}
-                    onFocus={() => setDropdownOpen(true)}
-                    placeholder="Search movies, shows, people…"
-                    className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
-                  />
-                </div>
-              </form>
-              {dropdownOpen && searchTerm.trim() && session && (
-                <SearchDropdown
-                  api={session.api}
-                  userId={session.userId}
-                  query={searchTerm}
-                  jellyseerrConnection={jellyseerrConnection}
-                  onNavigate={() => setDropdownOpen(false)}
+            <div className="relative min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" />
+                </svg>
+                <input
+                  value={searchTerm}
+                  onChange={(e) => handleSearchChange(e.currentTarget.value)}
+                  placeholder="Search movies, shows, people…"
+                  className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
                 />
-              )}
+                {searchTerm && (
+                  <button
+                    onClick={() => handleSearchChange("")}
+                    title="Clear search"
+                    aria-label="Clear search"
+                    className="flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-text-faint transition-colors hover:text-text"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -298,7 +311,9 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
             fullBleed ? "" : "px-8 pb-8 pt-20"
           }`}
         >
-          {children}
+          <FullBleedContext.Provider value={setFullBleed}>
+            <Outlet />
+          </FullBleedContext.Provider>
         </main>
       </div>
     </div>

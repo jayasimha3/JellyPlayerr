@@ -31,9 +31,9 @@ import {
   getRadarrApiKey,
   saveRadarrApiKey,
   deleteRadarrApiKey,
-  getJellyseerrApiKey,
-  saveJellyseerrApiKey,
-  deleteJellyseerrApiKey,
+  getSeerrApiKey,
+  saveSeerrApiKey,
+  deleteSeerrApiKey,
   type ArrConfig,
   type ArrServerConfig,
 } from "../lib/arrConfigStore";
@@ -48,12 +48,11 @@ import {
   RadarrUnauthorizedError,
 } from "../lib/radarr";
 import {
-  testConnection as testJellyseerrConnection,
-  JellyseerrUnreachableError,
-  JellyseerrUnauthorizedError,
-} from "../lib/jellyseerr";
+  testConnection as testSeerrConnection,
+  SeerrUnreachableError,
+  SeerrUnauthorizedError,
+} from "../lib/seerr";
 import Button from "../components/ui/Button";
-import AppShell from "../components/AppShell";
 
 /**
  * Covers two distinct kinds of settings, kept clearly separated in the UI:
@@ -110,7 +109,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: "connections",
     title: "Server connections",
-    description: "Connect Sonarr, Radarr, and Jellyseerr to manage monitoring, searches, and requests from JellyPlayerr.",
+    description: "Connect Sonarr, Radarr, and Seerr to manage monitoring, searches, and requests from JellyPlayerr.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="4" width="18" height="7" rx="1.5" />
@@ -898,26 +897,26 @@ const RADARR_ADAPTER: ArrIntegrationAdapter = {
 };
 
 /**
- * Unlike Sonarr/Radarr, Jellyseerr has no dedicated nav tab (see the search
- * dropdown integration) — enabling it only turns on the "Not in your
+ * Unlike Sonarr/Radarr, Seerr has no dedicated nav tab (see the search
+ * integration) — enabling it only turns on the "Not in your
  * library" section of search results. enabledDescription says so instead
  * of ArrConnectionCard's generic "the {name} tab stays hidden" copy, which
  * would be wrong here.
  */
-const JELLYSEERR_ADAPTER: ArrIntegrationAdapter = {
-  name: "Jellyseerr",
+const SEERR_ADAPTER: ArrIntegrationAdapter = {
+  name: "Seerr",
   enabledDescription: "Search results stay Jellyfin-only until this is configured and enabled.",
-  enabledLabel: "Enable Jellyseerr results and requests in search",
+  enabledLabel: "Enable Seerr results and requests in search",
   urlPlaceholder: "http://localhost:5055",
-  apiKeyHint: "Found in Jellyseerr under Settings → General → API Key",
-  readConfig: (config) => config.jellyseerr,
-  writeConfig: (config, next) => ({ ...config, jellyseerr: next }),
-  getApiKey: getJellyseerrApiKey,
-  saveApiKey: saveJellyseerrApiKey,
-  deleteApiKey: deleteJellyseerrApiKey,
-  testConnection: testJellyseerrConnection,
-  isUnreachableError: (err) => err instanceof JellyseerrUnreachableError,
-  isUnauthorizedError: (err) => err instanceof JellyseerrUnauthorizedError,
+  apiKeyHint: "Found in Seerr under Settings → General → API Key",
+  readConfig: (config) => config.seerr,
+  writeConfig: (config, next) => ({ ...config, seerr: next }),
+  getApiKey: getSeerrApiKey,
+  saveApiKey: saveSeerrApiKey,
+  deleteApiKey: deleteSeerrApiKey,
+  testConnection: testSeerrConnection,
+  isUnreachableError: (err) => err instanceof SeerrUnreachableError,
+  isUnauthorizedError: (err) => err instanceof SeerrUnauthorizedError,
 };
 
 /**
@@ -1079,7 +1078,7 @@ function ArrConnectionCard({
 }
 
 /**
- * Merged Sonarr + Radarr + Jellyseerr connection settings: base URL
+ * Merged Sonarr + Radarr + Seerr connection settings: base URL
  * (non-secret, plain JSON — see arr_config.rs) and API key (secret, OS
  * keychain — see credentials.rs's arr_* commands) for each, mirroring the
  * Jellyfin server/credential split. Unlike the Jellyfin/subtitle sections
@@ -1101,7 +1100,7 @@ function ServerConnectionsSection() {
   useEffect(() => {
     getArrConfig()
       .then(setConfig)
-      .catch(() => setConfig({ sonarr: null, radarr: null, jellyseerr: null }));
+      .catch(() => setConfig({ sonarr: null, radarr: null, seerr: null }));
   }, []);
 
   if (config === null) {
@@ -1118,7 +1117,7 @@ function ServerConnectionsSection() {
       <SectionHeader title="Server connections" />
       <ArrConnectionCard adapter={SONARR_ADAPTER} config={config} onSaved={setConfig} />
       <ArrConnectionCard adapter={RADARR_ADAPTER} config={config} onSaved={setConfig} />
-      <ArrConnectionCard adapter={JELLYSEERR_ADAPTER} config={config} onSaved={setConfig} />
+      <ArrConnectionCard adapter={SEERR_ADAPTER} config={config} onSaved={setConfig} />
     </div>
   );
 }
@@ -1238,32 +1237,30 @@ export default function SettingsScreen() {
   const active = searchParams.get("section") as SectionId | null;
 
   return (
-    <AppShell>
-      <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-8 pb-10 pt-10">
-        {active === null ? (
-          <>
-            <h1 className="font-serif text-2xl font-medium tracking-tight text-text">Settings</h1>
-            <div className="flex flex-col gap-3">
-              {SECTIONS.map((section) => (
-                <SectionCard
-                  key={section.id}
-                  section={section}
-                  onOpen={() => navigate(`/settings?section=${section.id}`)}
-                />
-              ))}
-            </div>
-            <AboutFooter />
-          </>
-        ) : active === "playback" ? (
-          <PlaybackSection />
-        ) : active === "subtitles" ? (
-          <SubtitleAppearanceSection />
-        ) : active === "connections" ? (
-          <ServerConnectionsSection />
-        ) : (
-          <AccountSection />
-        )}
-      </div>
-    </AppShell>
+    <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-8 pb-10 pt-10">
+      {active === null ? (
+        <>
+          <h1 className="font-serif text-2xl font-medium tracking-tight text-text">Settings</h1>
+          <div className="flex flex-col gap-3">
+            {SECTIONS.map((section) => (
+              <SectionCard
+                key={section.id}
+                section={section}
+                onOpen={() => navigate(`/settings?section=${section.id}`)}
+              />
+            ))}
+          </div>
+          <AboutFooter />
+        </>
+      ) : active === "playback" ? (
+        <PlaybackSection />
+      ) : active === "subtitles" ? (
+        <SubtitleAppearanceSection />
+      ) : active === "connections" ? (
+        <ServerConnectionsSection />
+      ) : (
+        <AccountSection />
+      )}
+    </div>
   );
 }

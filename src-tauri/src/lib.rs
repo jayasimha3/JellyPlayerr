@@ -1,7 +1,7 @@
 mod arr_config;
 mod credentials;
-mod jellyseerr;
 mod radarr;
+mod seerr;
 mod servers;
 mod settings;
 mod sonarr;
@@ -71,12 +71,24 @@ pub fn run() {
             radarr::radarr_get_root_folders,
             radarr::radarr_get_tags,
             radarr::radarr_create_tag,
-            jellyseerr::jellyseerr_test_connection,
-            jellyseerr::jellyseerr_search,
-            jellyseerr::jellyseerr_get_movie_details,
-            jellyseerr::jellyseerr_get_tv_details,
-            jellyseerr::jellyseerr_request_movie,
-            jellyseerr::jellyseerr_request_tv,
+            seerr::seerr_test_connection,
+            seerr::seerr_search,
+            seerr::seerr_get_movie_details,
+            seerr::seerr_get_tv_details,
+            seerr::seerr_get_tv_season_details,
+            seerr::seerr_get_radarr_services,
+            seerr::seerr_get_sonarr_services,
+            seerr::seerr_get_radarr_service_detail,
+            seerr::seerr_get_sonarr_service_detail,
+            seerr::seerr_request_movie,
+            seerr::seerr_request_tv,
+            seerr::seerr_get_requests,
+            seerr::seerr_get_request_count,
+            seerr::seerr_approve_request,
+            seerr::seerr_decline_request,
+            seerr::seerr_retry_request,
+            seerr::seerr_delete_request,
+            seerr::seerr_delete_media,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -105,8 +105,8 @@ export async function getLibraryItems(
 /**
  * Same as getLibraryItems with a search term, but also pulls ProviderIds
  * (TMDB/TVDB ids) — not part of DEFAULT_FIELDS since no other caller needs
- * the extra payload. The Jellyseerr search integration (useMediaSearch)
- * uses this to tell whether a Jellyseerr/TMDB hit is something already in
+ * the extra payload. The Seerr search integration (useMediaSearch)
+ * uses this to tell whether a Seerr/TMDB hit is something already in
  * the Jellyfin library, by matching TMDB ids rather than titles.
  */
 export async function searchLibraryItems(

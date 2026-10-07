@@ -1,6 +1,8 @@
 import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import TitleBar from "./components/TitleBar";
+import AppShell from "./components/AppShell";
+import ErrorBoundary from "./components/ErrorBoundary";
 import ServerListScreen from "./screens/ServerListScreen";
 import ConnectServerScreen from "./screens/ConnectServerScreen";
 import LoginScreen from "./screens/LoginScreen";
@@ -17,14 +19,22 @@ import SonarrActivityScreen from "./screens/SonarrActivityScreen";
 import RadarrScreen from "./screens/RadarrScreen";
 import RadarrMovieDetailScreen from "./screens/RadarrMovieDetailScreen";
 import RadarrActivityScreen from "./screens/RadarrActivityScreen";
+import RequestsScreen from "./screens/RequestsScreen";
 import MpvSpikeScreen from "./screens/MpvSpikeScreen";
 import "./App.css";
 
-function RequireSession({ children }: { children: React.ReactNode }) {
+/**
+ * Auth gate plus the persistent app chrome, combined into one layout route
+ * (see AppShell's own doc comment for why AppShell has to be mounted once
+ * here rather than instantiated by each screen) — every screen below
+ * renders through this via <Outlet/>, so it only needs to worry about its
+ * own content, not auth or chrome.
+ */
+function RequireSession() {
   const { session, restoring } = useAuth();
   if (restoring) return <div className="screen">Loading…</div>;
   if (!session) return <Navigate to="/servers" replace />;
-  return <>{children}</>;
+  return <AppShell />;
 }
 
 function AppRoutes() {
@@ -38,112 +48,44 @@ function AppRoutes() {
       <Route path="/servers" element={<ServerListScreen />} />
       <Route path="/connect" element={<ConnectServerScreen />} />
       <Route path="/login/:serverId" element={<LoginScreen />} />
-      <Route
-        path="/"
-        element={
-          <RequireSession>
-            <HomeScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/libraries"
-        element={
-          <RequireSession>
-            <LibrariesScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/library/:libraryId"
-        element={
-          <RequireSession>
-            <LibraryScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/item/:itemId"
-        element={
-          <RequireSession>
-            <ItemDetailScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/search"
-        element={
-          <RequireSession>
-            <SearchScreen />
-          </RequireSession>
-        }
-      />
+      {/* PlayerScreen owns the whole window (no AppShell chrome, see its
+          own doc comment) so it stays outside the AppShell layout route,
+          with its own identical auth gate. */}
       <Route
         path="/play/:itemId"
         element={
-          <RequireSession>
+          <RequireSessionNoShell>
             <PlayerScreen />
-          </RequireSession>
+          </RequireSessionNoShell>
         }
       />
-      <Route
-        path="/settings"
-        element={
-          <RequireSession>
-            <SettingsScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/sonarr"
-        element={
-          <RequireSession>
-            <SonarrScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/sonarr/activity"
-        element={
-          <RequireSession>
-            <SonarrActivityScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/sonarr/series/:seriesId"
-        element={
-          <RequireSession>
-            <SonarrSeriesDetailScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/radarr"
-        element={
-          <RequireSession>
-            <RadarrScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/radarr/activity"
-        element={
-          <RequireSession>
-            <RadarrActivityScreen />
-          </RequireSession>
-        }
-      />
-      <Route
-        path="/radarr/movie/:movieId"
-        element={
-          <RequireSession>
-            <RadarrMovieDetailScreen />
-          </RequireSession>
-        }
-      />
+      <Route element={<RequireSession />}>
+        <Route path="/" element={<HomeScreen />} />
+        <Route path="/libraries" element={<LibrariesScreen />} />
+        <Route path="/library/:libraryId" element={<LibraryScreen />} />
+        <Route path="/item/:itemId" element={<ItemDetailScreen />} />
+        <Route path="/search" element={<SearchScreen />} />
+        {/* Seerr/TMDB titles not (yet) in the library — same ItemDetailScreen component as /item, see its own doc comment */}
+        <Route path="/seerr/:mediaType/:tmdbId" element={<ItemDetailScreen />} />
+        <Route path="/settings" element={<SettingsScreen />} />
+        <Route path="/sonarr" element={<SonarrScreen />} />
+        <Route path="/sonarr/activity" element={<SonarrActivityScreen />} />
+        <Route path="/sonarr/series/:seriesId" element={<SonarrSeriesDetailScreen />} />
+        <Route path="/radarr" element={<RadarrScreen />} />
+        <Route path="/radarr/activity" element={<RadarrActivityScreen />} />
+        <Route path="/radarr/movie/:movieId" element={<RadarrMovieDetailScreen />} />
+        <Route path="/requests" element={<RequestsScreen />} />
+      </Route>
     </Routes>
   );
+}
+
+/** Same auth gate as RequireSession, minus AppShell — see the /play route's own comment above. */
+function RequireSessionNoShell({ children }: { children: React.ReactNode }) {
+  const { session, restoring } = useAuth();
+  if (restoring) return <div className="screen">Loading…</div>;
+  if (!session) return <Navigate to="/servers" replace />;
+  return <>{children}</>;
 }
 
 function App() {
@@ -156,7 +98,9 @@ function App() {
             of normal flow, and the titlebar is hidden outright while it's
             mounted (body.player-active, see App.css). */}
         <div className="app-content">
-          <AppRoutes />
+          <ErrorBoundary>
+            <AppRoutes />
+          </ErrorBoundary>
         </div>
       </HashRouter>
     </AuthProvider>

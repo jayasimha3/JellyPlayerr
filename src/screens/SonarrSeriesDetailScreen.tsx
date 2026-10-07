@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import AppShell from "../components/AppShell";
 import SonarrNotConfigured from "../components/sonarr/SonarrNotConfigured";
 import InteractiveSearchModal from "../components/sonarr/InteractiveSearchModal";
 import EditSeriesModal from "../components/sonarr/EditSeriesModal";
@@ -25,6 +24,7 @@ import {
   type SonarrEpisodeWithStatus,
   type SonarrSeasonGroup,
 } from "../lib/sonarrLibrary";
+import { useFullBleed } from "../lib/useFullBleed";
 
 /** "Jan 5, 2026" — matches Sonarr's webUI episode-row date format. */
 function formatEpisodeAirDate(episode: SonarrEpisodeWithStatus): string | null {
@@ -307,33 +307,22 @@ export default function SonarrSeriesDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, id]);
 
+  // This screen is always fullBleed (the fanart hero runs flush to the
+  // top), including the loading/error states below — called
+  // unconditionally, before any early return, per the rules of hooks.
+  useFullBleed(true);
+
   if (connectionLoading) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading…</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
   }
   if (!connection) {
-    return (
-      <AppShell>
-        <SonarrNotConfigured />
-      </AppShell>
-    );
+    return <SonarrNotConfigured />;
   }
   if (error) {
-    return (
-      <AppShell>
-        <p className="text-sm text-danger">{error}</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
   }
   if (!series || !seasons) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading series…</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-text-muted">Loading series…</p>;
   }
 
   const fanartUrl = getSeriesFanartUrl(series);
@@ -435,7 +424,7 @@ export default function SonarrSeriesDetailScreen() {
   }
 
   return (
-    <AppShell fullBleed>
+    <>
       <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
         {fanartUrl ? (
           <img src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
@@ -563,6 +552,6 @@ export default function SonarrSeriesDetailScreen() {
           onDeleted={() => navigate("/sonarr")}
         />
       )}
-    </AppShell>
+    </>
   );
 }

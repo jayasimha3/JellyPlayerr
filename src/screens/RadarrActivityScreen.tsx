@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import AppShell from "../components/AppShell";
 import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import Button from "../components/ui/Button";
 import { useRadarrConnection } from "../lib/useRadarrConnection";
@@ -153,56 +152,46 @@ export default function RadarrActivityScreen() {
   }
 
   if (connectionLoading) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading…</p>
-      </AppShell>
-    );
+    return <p className="text-text-muted">Loading…</p>;
   }
   if (!connection) {
-    return (
-      <AppShell>
-        <RadarrNotConfigured />
-      </AppShell>
-    );
+    return <RadarrNotConfigured />;
   }
 
   return (
-    <AppShell>
-      <div className="flex flex-col gap-6">
-        <h1 className="font-serif text-2xl font-medium tracking-tight">Activity</h1>
+    <div className="flex flex-col gap-6">
+      <h1 className="font-serif text-2xl font-medium tracking-tight">Activity</h1>
 
-        <div className="flex items-center gap-2">
-          {(["queue", "history"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`rounded-full px-3.5 py-1.5 text-sm font-medium capitalize transition-colors ${
-                tab === t ? "bg-accent/15 text-accent" : "text-text-muted hover:bg-white/5 hover:text-text"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {error && <p className="text-sm text-danger">{error}</p>}
-
-        <div className="rounded-xl border border-border bg-surface p-5">
-          {tab === "queue" &&
-            (queue === null ? (
-              <p className="text-sm text-text-muted">Loading…</p>
-            ) : (
-              <QueueTable items={queue} onRemove={handleRemoveQueueItem} removingId={removingId} />
-            ))}
-          {tab === "history" &&
-            (history === null ? (
-              <p className="text-sm text-text-muted">Loading…</p>
-            ) : (
-              <HistoryTable records={history} />
-            ))}
-        </div>
+      <div className="flex items-center gap-2">
+        {(["queue", "history"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`rounded-full px-3.5 py-1.5 text-sm font-medium capitalize transition-colors ${
+              tab === t ? "bg-accent/15 text-accent" : "text-text-muted hover:bg-white/5 hover:text-text"
+            }`}
+          >
+            {t}
+          </button>
+        ))}
       </div>
-    </AppShell>
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <div className="rounded-xl border border-border bg-surface p-5">
+        {tab === "queue" &&
+          (queue === null ? (
+            <p className="text-sm text-text-muted">Loading…</p>
+          ) : (
+            <QueueTable items={queue} onRemove={handleRemoveQueueItem} removingId={removingId} />
+          ))}
+        {tab === "history" &&
+          (history === null ? (
+            <p className="text-sm text-text-muted">Loading…</p>
+          ) : (
+            <HistoryTable records={history} />
+          ))}
+      </div>
+    </div>
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import AppShell from "../components/AppShell";
 import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import InteractiveSearchModal from "../components/radarr/InteractiveSearchModal";
 import EditMovieModal from "../components/radarr/EditMovieModal";
@@ -14,6 +13,7 @@ import {
   type RadarrMovie,
 } from "../lib/radarr";
 import { formatRadarrSize, formatRuntime } from "../lib/radarrLibrary";
+import { useFullBleed } from "../lib/useFullBleed";
 
 /** Round icon-only action button for the movie header (edit/delete). Mirrors Sonarr detail screen's IconButton. */
 function IconButton({
@@ -141,33 +141,22 @@ export default function RadarrMovieDetailScreen() {
     };
   }, [connection, id]);
 
+  // This screen is always fullBleed (the fanart hero runs flush to the
+  // top), including the loading/error states below — called
+  // unconditionally, before any early return, per the rules of hooks.
+  useFullBleed(true);
+
   if (connectionLoading) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading…</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
   }
   if (!connection) {
-    return (
-      <AppShell>
-        <RadarrNotConfigured />
-      </AppShell>
-    );
+    return <RadarrNotConfigured />;
   }
   if (error) {
-    return (
-      <AppShell>
-        <p className="text-sm text-danger">{error}</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
   }
   if (!movie) {
-    return (
-      <AppShell>
-        <p className="text-text-muted">Loading movie…</p>
-      </AppShell>
-    );
+    return <p className="px-8 pt-20 text-text-muted">Loading movie…</p>;
   }
 
   const fanartUrl = getMovieFanartUrl(movie);
@@ -201,7 +190,7 @@ export default function RadarrMovieDetailScreen() {
   }
 
   return (
-    <AppShell fullBleed>
+    <>
       <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
         {fanartUrl ? (
           <img src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
@@ -325,6 +314,6 @@ export default function RadarrMovieDetailScreen() {
           onDeleted={() => navigate("/radarr")}
         />
       )}
-    </AppShell>
+    </>
   );
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import AppShell from "../components/AppShell";
 import MediaCard from "../components/MediaCard";
 import { useAuth } from "../lib/AuthContext";
 import { getLibraryItems, ItemSortBy, SortOrder } from "../lib/library";
@@ -67,58 +66,56 @@ export default function LibraryScreen() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <AppShell>
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">{total} items</h1>
-          <select
-            value={sortIndex}
-            onChange={(e) => setSortIndex(Number(e.currentTarget.value))}
-            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-text outline-none focus:border-accent"
-          >
-            {SORT_OPTIONS.map((opt, i) => (
-              <option key={opt.label} value={i}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {error && <p className="text-sm text-danger">{error}</p>}
-        {loading ? (
-          <p className="text-text-muted">Loading…</p>
-        ) : items.length === 0 ? (
-          <p className="text-text-muted">No items in this library.</p>
-        ) : (
-          <div className="flex flex-wrap gap-4">
-            {items.map((item) => (
-              <MediaCard key={item.Id} api={session.api} item={item} />
-            ))}
-          </div>
-        )}
-
-        {pageCount > 1 && (
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <button
-              className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted hover:text-text disabled:opacity-40"
-              disabled={startIndex === 0}
-              onClick={() => setStartIndex(Math.max(0, startIndex - PAGE_SIZE))}
-            >
-              Previous
-            </button>
-            <span className="text-sm text-text-muted">
-              Page {page} of {pageCount}
-            </span>
-            <button
-              className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted hover:text-text disabled:opacity-40"
-              disabled={startIndex + PAGE_SIZE >= total}
-              onClick={() => setStartIndex(startIndex + PAGE_SIZE)}
-            >
-              Next
-            </button>
-          </div>
-        )}
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{total} items</h1>
+        <select
+          value={sortIndex}
+          onChange={(e) => setSortIndex(Number(e.currentTarget.value))}
+          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-text outline-none focus:border-accent"
+        >
+          {SORT_OPTIONS.map((opt, i) => (
+            <option key={opt.label} value={i}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
       </div>
-    </AppShell>
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {loading ? (
+        <p className="text-text-muted">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="text-text-muted">No items in this library.</p>
+      ) : (
+        <div className="flex flex-wrap gap-4">
+          {items.map((item) => (
+            <MediaCard key={item.Id} api={session.api} item={item} />
+          ))}
+        </div>
+      )}
+
+      {pageCount > 1 && (
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted hover:text-text disabled:opacity-40"
+            disabled={startIndex === 0}
+            onClick={() => setStartIndex(Math.max(0, startIndex - PAGE_SIZE))}
+          >
+            Previous
+          </button>
+          <span className="text-sm text-text-muted">
+            Page {page} of {pageCount}
+          </span>
+          <button
+            className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-muted hover:text-text disabled:opacity-40"
+            disabled={startIndex + PAGE_SIZE >= total}
+            onClick={() => setStartIndex(startIndex + PAGE_SIZE)}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

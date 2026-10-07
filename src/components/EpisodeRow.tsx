@@ -8,10 +8,21 @@ import { formatRuntime } from "../lib/format";
 interface EpisodeRowProps {
   api: Api;
   episode: BaseItemDto;
+  /**
+   * Sonarr's own episode id matching this one, when the parent series is
+   * linked to a Sonarr series and this episode has a counterpart there —
+   * `undefined` hides the interactive-search action entirely (no Sonarr
+   * configured, series not matched, or Sonarr doesn't yet know about this
+   * episode). Kept as a plain id handed back to `onInteractiveSearch`
+   * rather than this row owning the Sonarr types/connection itself, so
+   * EpisodeRow stays Sonarr-agnostic for every other call site.
+   */
+  sonarrEpisodeId?: number;
+  onInteractiveSearch?: (sonarrEpisodeId: number) => void;
 }
 
 /** One row in a season's episode list: thumbnail (with resume/watched state), title, runtime, overview. */
-export default function EpisodeRow({ api, episode }: EpisodeRowProps) {
+export default function EpisodeRow({ api, episode, sonarrEpisodeId, onInteractiveSearch }: EpisodeRowProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const imageUrl = getImageUrl(api, episode, { maxWidth: 440 });
@@ -81,9 +92,27 @@ export default function EpisodeRow({ api, episode }: EpisodeRowProps) {
           <p className={`truncate text-base font-semibold ${played ? "text-text-muted" : "text-text"}`}>
             {episode.Name}
           </p>
-          {formatRuntime(episode.RunTimeTicks) && (
-            <span className="flex-shrink-0 text-xs text-text-faint">{formatRuntime(episode.RunTimeTicks)}</span>
-          )}
+          <div className="flex flex-shrink-0 items-center gap-2.5">
+            {formatRuntime(episode.RunTimeTicks) && (
+              <span className="text-xs text-text-faint">{formatRuntime(episode.RunTimeTicks)}</span>
+            )}
+            {sonarrEpisodeId != null && onInteractiveSearch && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInteractiveSearch(sonarrEpisodeId);
+                }}
+                title="Interactive search (Sonarr)"
+                aria-label={`Interactive search for ${episode.Name}`}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-text-faint transition-colors hover:bg-white/10 hover:text-text"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" />
+                </svg>
+              </button>
+            )}
+          </div>
         </div>
         {episode.Overview && (
           <p className={`mt-2 line-clamp-2 max-w-xl text-sm leading-relaxed ${played ? "text-text-faint" : "text-text-muted"}`}>

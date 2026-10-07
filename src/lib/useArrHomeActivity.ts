@@ -1,0 +1,169 @@
+// Aggregates Sonarr + Radarr into the two pieces HomeScreen's "Coming Up"
+// section needs: a merged 7-day calendar and a merged "recently imported"
+// feed. Mirrors useSonarrConnection/useRadarrConnection's "load once per
+// mount" shape, but fans out to both services and tags every entry with
+// its source so the UI can link back to the right detail screen.
+import { useEffect, useState } from "react";
+import { getRadarrConnection, getSonarrConnection } from "./arrConfigStore";
+import { getCalendar as getSonarrCalendar, getHistory as getSonarrHistory, type SonarrCalendarEntry } from "./sonarr";
+import { getCalendar as getRadarrCalendar, getHistory as getRadarrHistory, type RadarrCalendarEntry } from "./radarr";
+import { getCalendarWeekRange } from "./sonarrLibrary";
+
+export type ComingUpEntry =
+  | { source: "sonarr"; id: number; date: Date; title: string; subtitle: string; seriesId: number }
+  | { source: "radarr"; id: number; date: Date; title: string; subtitle: string; movieId: number };
+
+export interface ComingUpDay {
+  date: Date;
+  isToday: boolean;
+  entries: ComingUpEntry[];
+}
+
+export type RecentEntry =
+  | { source: "sonarr"; id: number; date: string; title: string; subtitle: string; seriesId: number }
+  | { source: "radarr"; id: number; date: string; title: string; movieId: number };
+
+function dayOffset(offsetDays: number): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + offsetDays);
+  return d;
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Radarr's /calendar entries can carry cinema/physical/digital dates independently — same preference order as RadarrScreen's own CalendarStrip. */
+function radarrCalendarDate(entry: RadarrCalendarEntry): string | undefined {
+  return entry.digitalRelease ?? entry.physicalRelease ?? entry.inCinemas;
+}
+
+function sonarrIsImported(record: { eventType: string }): boolean {
+  return record.eventType === "downloadFolderImported";
+}
+
+function radarrIsImported(record: { eventType: string }): boolean {
+  return record.eventType === "movieFileImported" || record.eventType === "downloadFolderImported";
+}
+
+function groupIntoDays(entries: ComingUpEntry[]): ComingUpDay[] {
+  const days: ComingUpDay[] = Array.from({ length: 7 }, (_, i) => ({
+    date: dayOffset(i),
+    isToday: i === 0,
+    entries: [],
+  }));
+  for (const entry of entries) {
+    const day = days.find((d) => isSameDay(d.date, entry.date));
+    if (day) day.entries.push(entry);
+  }
+  for (const day of days) {
+    day.entries.sort((a, b) => a.date.getTime() - b.date.getTime());
+  }
+  return days;
+}
+
+interface ArrHomeActivity {
+  /** null while loading; a 7-entry array (possibly all-empty) once loaded — never null after that, so the section can render its empty state instead of disappearing on a slow connection. */
+  days: ComingUpDay[] | null;
+  /** Merged, date-sorted (newest first) "recently imported" feed from whichever of Sonarr/Radarr are configured. */
+  recent: RecentEntry[] | null;
+  /** True once neither service is configured — lets HomeScreen skip the section entirely rather than show two empty panels. */
+  unconfigured: boolean;
+  error: string | null;
+}
+
+/**
+ * Loads and merges Sonarr/Radarr calendar + history for the Home screen's
+ * "Coming Up" section. Either service being unconfigured/disabled is fine —
+ * this just contributes nothing from that side, same as the Sonarr/Radarr
+ * tabs themselves degrade when only one is set up.
+ */
+export function useArrHomeActivity(): ArrHomeActivity {
+  const [days, setDays] = useState<ComingUpDay[] | null>(null);
+  const [recent, setRecent] = useState<RecentEntry[] | null>(null);
+  const [unconfigured, setUnconfigured] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [sonarrConn, radarrConn] = await Promise.all([getSonarrConnection(), getRadarrConnection()]);
+        if (cancelled) return;
+        if (!sonarrConn && !radarrConn) {
+          setUnconfigured(true);
+          setDays([]);
+          setRecent([]);
+          return;
+        }
+
+        const { start, end } = getCalendarWeekRange();
+        const [sonarrCalendar, radarrCalendar, sonarrHistory, radarrHistory] = await Promise.all([
+          sonarrConn ? getSonarrCalendar(sonarrConn.baseUrl, sonarrConn.apiKey, start.toISOString(), end.toISOString()) : Promise.resolve<SonarrCalendarEntry[]>([]),
+          radarrConn ? getRadarrCalendar(radarrConn.baseUrl, radarrConn.apiKey, start.toISOString(), end.toISOString()) : Promise.resolve<RadarrCalendarEntry[]>([]),
+          sonarrConn ? getSonarrHistory(sonarrConn.baseUrl, sonarrConn.apiKey) : Promise.resolve({ records: [], totalRecords: 0 }),
+          radarrConn ? getRadarrHistory(radarrConn.baseUrl, radarrConn.apiKey) : Promise.resolve({ records: [], totalRecords: 0 }),
+        ]);
+        if (cancelled) return;
+
+        const comingUpEntries: ComingUpEntry[] = [];
+        for (const entry of sonarrCalendar) {
+          const raw = entry.airDateUtc ?? entry.airDate;
+          if (!raw) continue;
+          comingUpEntries.push({
+            source: "sonarr",
+            id: entry.id,
+            date: new Date(raw),
+            title: entry.series?.title ?? "Unknown series",
+            subtitle: `S${entry.seasonNumber}E${entry.episodeNumber}`,
+            seriesId: entry.seriesId,
+          });
+        }
+        for (const entry of radarrCalendar) {
+          const raw = radarrCalendarDate(entry);
+          if (!raw) continue;
+          comingUpEntries.push({
+            source: "radarr",
+            id: entry.id,
+            date: new Date(raw),
+            title: entry.title,
+            subtitle: entry.year ? String(entry.year) : "",
+            movieId: entry.id,
+          });
+        }
+        setDays(groupIntoDays(comingUpEntries));
+
+        const recentEntries: RecentEntry[] = [
+          ...sonarrHistory.records.filter(sonarrIsImported).map(
+            (r): RecentEntry => ({
+              source: "sonarr",
+              id: r.id,
+              date: r.date,
+              title: r.series?.title ?? "Unknown series",
+              subtitle: r.episode ? `S${r.episode.seasonNumber}E${r.episode.episodeNumber}` : "",
+              seriesId: r.seriesId ?? 0,
+            }),
+          ),
+          ...radarrHistory.records.filter(radarrIsImported).map(
+            (r): RecentEntry => ({
+              source: "radarr",
+              id: r.id,
+              date: r.date,
+              title: r.movie?.title ?? "Unknown movie",
+              movieId: r.movieId ?? 0,
+            }),
+          ),
+        ].sort((a, b) => b.date.localeCompare(a.date));
+        setRecent(recentEntries);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return { days, recent, unconfigured, error };
+}

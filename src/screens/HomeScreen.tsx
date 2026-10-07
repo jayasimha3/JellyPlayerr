@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import AppShell from "../components/AppShell";
 import HeroBanner from "../components/HeroBanner";
 import ShelfRow from "../components/ShelfRow";
+import ComingUpStrip from "../components/home/ComingUpStrip";
+import RecentActivityPanel from "../components/home/RecentActivityPanel";
 import { useAuth } from "../lib/AuthContext";
+import { useArrHomeActivity } from "../lib/useArrHomeActivity";
 import { getLatestMedia, getNextUp, getResumeItems } from "../lib/library";
+import { useFullBleed } from "../lib/useFullBleed";
 
 interface Shelves {
   resume: BaseItemDto[];
@@ -17,6 +20,8 @@ export default function HomeScreen() {
   const { session } = useAuth();
   const [shelves, setShelves] = useState<Shelves | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const arrActivity = useArrHomeActivity();
+  useFullBleed(true);
 
   useEffect(() => {
     if (!session) return;
@@ -42,7 +47,7 @@ export default function HomeScreen() {
   if (!session) return null;
 
   return (
-    <AppShell fullBleed>
+    <>
       {error && <p className="px-8 pt-6 text-sm text-danger">{error}</p>}
       {!shelves && !error && <p className="px-8 pt-6 text-text-muted">Loading your library…</p>}
       {shelves && (
@@ -50,6 +55,16 @@ export default function HomeScreen() {
           <HeroBanner api={session.api} resume={shelves.resume} nextUp={shelves.nextUp} latest={shelves.latest} />
           <div className="flex min-w-0 flex-col gap-10 px-8">
             <ShelfRow title="Next Up" api={session.api} items={shelves.nextUp} aspect="wide" />
+            {arrActivity.days && arrActivity.recent && (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
+              <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
+                <div className="min-w-0 flex-[1.7]">
+                  <ComingUpStrip days={arrActivity.days} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <RecentActivityPanel entries={arrActivity.recent} />
+                </div>
+              </div>
+            )}
             <ShelfRow title="Recently Added" api={session.api} items={shelves.latest} />
             {shelves.resume.length === 0 && shelves.nextUp.length === 0 && shelves.latest.length === 0 && (
               <p className="text-text-muted">Nothing here yet — browse a library from the rail to get started.</p>
@@ -57,6 +72,6 @@ export default function HomeScreen() {
           </div>
         </div>
       )}
-    </AppShell>
+    </>
   );
 }

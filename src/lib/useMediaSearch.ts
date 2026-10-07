@@ -1,11 +1,11 @@
 // Debounced "as you type" media search combining the local Jellyfin
-// library with Jellyseerr's TMDB-backed discovery, for the search bar's
-// live dropdown (SearchDropdown.tsx) and the full /search results page.
+// library with Seerr's TMDB-backed discovery, used by the full /search
+// results page that AppShell's search field navigates to live.
 //
-// Jellyfin results are the primary, fast, local match. Jellyseerr results
-// are filtered to "things not already in your library" — Jellyseerr's own
+// Jellyfin results are the primary, fast, local match. Seerr results
+// are filtered to "things not already in your library" — Seerr's own
 // mediaInfo.status tells us when IT already knows a title is available,
-// but that status is driven by Jellyseerr's own Sonarr/Radarr scan and can
+// but that status is driven by Seerr's own Sonarr/Radarr scan and can
 // lag behind what's actually in Jellyfin; cross-referencing TMDB provider
 // ids against the Jellyfin hits catches that gap and avoids showing a
 // redundant "Request" row for something the user can already play.
@@ -13,29 +13,29 @@ import { useEffect, useRef, useState } from "react";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { searchLibraryItems } from "./library";
-import { useJellyseerrConnection } from "./useJellyseerrConnection";
+import { useSeerrConnection } from "./useSeerrConnection";
 import {
-  search as jellyseerrSearch,
-  JellyseerrMediaStatus,
-  type JellyseerrSearchResult,
-} from "./jellyseerr";
+  search as seerrSearch,
+  SeerrMediaStatus,
+  type SeerrSearchResult,
+} from "./seerr";
 
 const DEBOUNCE_MS = 300;
 
 export interface MediaSearchResult {
   jellyfin: BaseItemDto[];
   /** Movies/TV only (people are dropped — this app has no "browse by person" surface), already filtered to exclude anything matched against a Jellyfin hit above. */
-  jellyseerr: JellyseerrSearchResult[];
-  /** True once Jellyseerr's own config load has resolved, regardless of whether it's actually configured — lets callers avoid a layout flash while that one extra check is pending. */
-  jellyseerrReady: boolean;
+  seerr: SeerrSearchResult[];
+  /** True once Seerr's own config load has resolved, regardless of whether it's actually configured — lets callers avoid a layout flash while that one extra check is pending. */
+  seerrReady: boolean;
   loading: boolean;
   error: string | null;
 }
 
 const EMPTY_RESULT: MediaSearchResult = {
   jellyfin: [],
-  jellyseerr: [],
-  jellyseerrReady: false,
+  seerr: [],
+  seerrReady: false,
   loading: false,
   error: null,
 };
@@ -55,7 +55,7 @@ function tmdbIdsOf(items: BaseItemDto[]): Set<string> {
  * query are dropped rather than racing onto the screen).
  */
 export function useMediaSearch(api: Api | undefined, userId: string | undefined, query: string): MediaSearchResult {
-  const { connection: jellyseerr, loading: jellyseerrLoading } = useJellyseerrConnection();
+  const { connection: seerr, loading: seerrLoading } = useSeerrConnection();
   const [result, setResult] = useState<MediaSearchResult>(EMPTY_RESULT);
   const requestIdRef = useRef(0);
 
@@ -65,53 +65,53 @@ export function useMediaSearch(api: Api | undefined, userId: string | undefined,
       setResult(EMPTY_RESULT);
       return;
     }
-    if (jellyseerrLoading) return; // wait for the one-time config check before firing the first search
+    if (seerrLoading) return; // wait for the one-time config check before firing the first search
 
     const requestId = ++requestIdRef.current;
     const timer = setTimeout(() => {
       setResult((prev) => ({ ...prev, loading: true, error: null }));
 
       const jellyfinPromise = searchLibraryItems(api, userId, trimmed);
-      const jellyseerrPromise = jellyseerr
-        ? jellyseerrSearch(jellyseerr.baseUrl, jellyseerr.apiKey, trimmed)
+      const seerrPromise = seerr
+        ? seerrSearch(seerr.baseUrl, seerr.apiKey, trimmed)
         : Promise.resolve(null);
 
-      Promise.allSettled([jellyfinPromise, jellyseerrPromise]).then(([jfResult, jsResult]) => {
+      Promise.allSettled([jellyfinPromise, seerrPromise]).then(([jfResult, jsResult]) => {
         if (requestIdRef.current !== requestId) return; // superseded by a newer keystroke
 
         const jellyfinItems = jfResult.status === "fulfilled" ? jfResult.value : [];
         const ownedTmdbIds = tmdbIdsOf(jellyfinItems);
 
-        let jellyseerrItems: JellyseerrSearchResult[] = [];
+        let seerrItems: SeerrSearchResult[] = [];
         if (jsResult.status === "fulfilled" && jsResult.value) {
-          jellyseerrItems = jsResult.value.results.filter((item) => {
+          seerrItems = jsResult.value.results.filter((item) => {
             if (item.mediaType !== "movie" && item.mediaType !== "tv") return false;
             if (ownedTmdbIds.has(String(item.id))) return false;
-            if (item.mediaInfo?.status === JellyseerrMediaStatus.Available) return false;
+            if (item.mediaInfo?.status === SeerrMediaStatus.Available) return false;
             return true;
           });
         }
 
         const jellyfinFailed = jfResult.status === "rejected";
-        const jellyseerrFailed = jsResult.status === "rejected";
+        const seerrFailed = jsResult.status === "rejected";
         setResult({
           jellyfin: jellyfinItems,
-          jellyseerr: jellyseerrItems,
-          jellyseerrReady: true,
+          seerr: seerrItems,
+          seerrReady: true,
           loading: false,
           error: jellyfinFailed
             ? jfResult.reason instanceof Error
               ? jfResult.reason.message
               : String(jfResult.reason)
-            : jellyseerrFailed
-              ? null // Jellyseerr failing isn't fatal to the search — the Jellyfin section still renders; the dropdown/page can show a small inline notice from this if desired, but it shouldn't block results.
+            : seerrFailed
+              ? null // Seerr failing isn't fatal to the search — the Jellyfin section still renders; the dropdown/page can show a small inline notice from this if desired, but it shouldn't block results.
               : null,
         });
       });
     }, DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [api, userId, query, jellyseerr, jellyseerrLoading]);
+  }, [api, userId, query, seerr, seerrLoading]);
 
   return result;
 }
