@@ -16,7 +16,6 @@
     "core:window:allow-is-fullscreen",
     "core:window:allow-unmaximize",
     "core:window:allow-maximize",
-    "core:window:allow-set-decorations",
     "core:event:default",
     "window-state:default"
   ]

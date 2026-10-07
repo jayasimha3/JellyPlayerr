@@ -1,9 +1,9 @@
-/* Full-window player chrome. The stage itself and the video-rect placeholder
-   must stay genuinely transparent (not just visually dark) — mpv draws into
-   the native window beneath this layer via "wid" embedding, matched to
-   player-video-rect's measured bounds through setVideoMarginRatio. Anything
-   drawn here sits on top of that video; anything with an opaque background
-   would hide it.
+/* Player chrome. The stage and the video-rect placeholder must stay
+   genuinely transparent (not just visually dark) while playing — mpv draws
+   into a native child window beneath the webview (tauri-plugin-libmpv),
+   matched to player-video-rect's measured bounds through
+   setVideoMarginRatio. Anything with an opaque background here would hide
+   the video.
 
    Visual language follows the "Editorial Cinema" identity used on Home
    (App.css's --color-* tokens, Fraunces/Inter pairing, amber accent) rather
@@ -15,29 +15,22 @@
 
 .player-stage {
   position: fixed;
-  inset: 0;
-  /* Opaque (matching the app's own --color-bg), EXCEPT once mpv has
-     actually delivered a real painted frame (.stage-video-active, driven
-     by the component's `videoPainting` state — true only after mpv's
-     first real time-pos update, not merely once status reaches
-     "playing"), when it turns transparent so mpv's embedded native
-     surface (behind the webview, matched to .player-video-rect's bounds)
-     can show through. The window itself is always transparent
-     (tauri.conf.json's `transparent: true`), so for the whole stretch
-     between this screen mounting and mpv actually having something on
-     screen — resolving PlaybackInfo, init(), loadfile(), opening the
-     demuxer, spinning up the decoder — this needs to be a solid backdrop
-     or the window shows raw desktop straight through it. An earlier
-     version toggled this directly off `status === "playing"`, which only
-     means mpv ACKed the loadfile command, not that it painted anything —
-     confirmed directly as the actual cause of a sustained (not one-frame)
-     flash of raw desktop while mpv was still spinning up. */
-  background: #0d0b0a;
+  /* Below the custom titlebar (App.css, 32px) while windowed, the whole
+     window in fullscreen, where the titlebar hides. */
+  inset: 32px 0 0 0;
+  /* Transparent while playing (.stage-video-active); black otherwise (on
+     close) — the same black as the main window behind it and mpv's
+     letterboxing, so nothing visibly changes either way. */
+  background: #000;
   display: flex;
   flex-direction: column;
   color: #fff;
   font-family: Inter, "Segoe UI", sans-serif;
   overflow: hidden;
+}
+
+body.player-fullscreen .player-stage {
+  top: 0;
 }
 
 .player-stage.stage-video-active {
@@ -52,19 +45,15 @@
   cursor: none;
 }
 
-/* Always genuinely transparent — mpv draws into the native window beneath
-   this layer via "wid" embedding, matched to this element's measured
-   bounds through setVideoMarginRatio. This must never animate or
-   conditionally change (see .player-stage above, which is what toggles
-   opaque/transparent instead): an element whose background-color
-   transitions through `transparent` is unreliable across WebView2/Chromium
-   versions and risks leaving mpv's video never appearing. */
+/* Always transparent — the placeholder whose bounds mpv's video is fitted
+   to. The stage, not this element, is what toggles opaque/transparent. */
 .player-video-rect {
   position: absolute;
   inset: 0;
   background: transparent;
 }
 
+/* Error message (playback failed) — the only boxed overlay left. */
 .player-overlay-message {
   position: relative;
   z-index: 1;
@@ -74,7 +63,6 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   text-align: center;
-  font-family: "Fraunces", Georgia, serif;
 }
 
 .player-overlay-error {
@@ -84,11 +72,68 @@
   font-family: Inter, "Segoe UI", sans-serif;
 }
 
+/* ---- Loading state: no box, no text — just a thin spinner and the back
+   button, faded in only after a delay. A fast start never shows it, so
+   the open reads as black -> video. Pointer-events stay off the layer
+   itself (only the back button takes clicks). */
+.player-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: player-fade-in 300ms ease 600ms both;
+}
+
+.player-loading-back {
+  position: absolute;
+  top: 26px;
+  left: 28px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.player-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(243, 237, 230, 0.12);
+  border-top-color: rgba(243, 237, 230, 0.7);
+  animation: player-spin 0.9s linear infinite;
+}
+
+@keyframes player-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes player-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .player-controls {
   position: relative;
   z-index: 1;
   height: 100%;
   pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+/* Faded out rather than unmounted, so showing/hiding animates. Nothing in
+   a hidden bar should catch clicks meant for the video underneath. */
+.player-controls-hidden {
+  opacity: 0;
+}
+
+.player-controls-hidden * {
+  pointer-events: none !important;
 }
 
 /* Quiet icon button — transparent at rest, fills in softly on hover. No

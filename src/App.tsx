@@ -48,9 +48,9 @@ function AppRoutes() {
       <Route path="/servers" element={<ServerListScreen />} />
       <Route path="/connect" element={<ConnectServerScreen />} />
       <Route path="/login/:serverId" element={<LoginScreen />} />
-      {/* PlayerScreen owns the whole window (no AppShell chrome, see its
-          own doc comment) so it stays outside the AppShell layout route,
-          with its own identical auth gate. */}
+      {/* PlayerScreen has no AppShell chrome (see its own doc comment) so
+          it stays outside the AppShell layout route, with its own
+          identical auth gate. */}
       <Route
         path="/play/:itemId"
         element={
@@ -94,9 +94,8 @@ function App() {
       <HashRouter>
         <TitleBar />
         {/* Pushes every screen down below the fixed titlebar. PlayerScreen
-            itself is unaffected: it's `position: fixed; inset: 0`, not part
-            of normal flow, and the titlebar is hidden outright while it's
-            mounted (body.player-active, see App.css). */}
+            positions its own fixed stage instead (below the titlebar while
+            windowed, full-window in fullscreen — see PlayerScreen.css). */}
         <div className="app-content">
           <ErrorBoundary>
             <AppRoutes />

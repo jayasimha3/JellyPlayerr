@@ -51,38 +51,40 @@ const OBSERVED = [
 
 const PROGRESS_REPORT_INTERVAL_MS = 10_000;
 
-// Small buffer after mpv's best available readiness signal before trusting
-// that a frame is actually visible on screen — see videoPainting's own
-// comment for the signal priority this backs up and why a pure signal
-// (video-reconfig) wasn't enough on its own: the VO reporting its render
-// surface is configured is still a step before the OS compositor has
-// necessarily put a frame on screen, so a small residual margin remains
-// even behind the best signal available. Deliberately short — this is a
-// backstop for compositor handoff jitter, not the primary mechanism
-// (video-reconfig/playback-restart are), so it shouldn't need to be large.
-const VIDEO_SETTLE_MS = 40;
-
-// Whether mpv currently has a live, initialized instance — module-scope
-// (not component state/ref) because mpv itself is a singleton tied to the
-// native window, not to any one mount of PlayerScreen: it can easily
-// outlive the component instance that created it (a track-switch reload
-// unmounts and remounts nothing, but a plain navigation away and back
-// unmounts/remounts the whole component while mpv, if not explicitly torn
-// down, keeps running). Set true right after init() succeeds, false right
-// after destroy() — read by the init effect below to skip a redundant
-// destroy() on a fresh mount where mpv was never started (or was already
-// cleanly torn down by the previous mount's own close path), which used to
-// run unconditionally and tore down + rebuilt mpv's embedded native window
-// every single time, flashing its surface, even when nothing needed
-// tearing down.
-let mpvLive = false;
+// A single click on the video toggles pause, a double-click toggles
+// fullscreen — the click waits this long to see whether it's the first
+// half of a double-click before pausing, so a double-click doesn't also
+// pause+unpause playback underneath.
+const CLICK_TO_PAUSE_DELAY_MS = 220;
 
 /**
- * Full-window playback screen: embeds mpv (via the Phase 3 spike's proven
- * mechanism — see MpvSpikeScreen, kept as a standing diagnostic route) and
- * drives it from a resolved Jellyfin PlaybackInfo. No AppShell chrome —
- * this screen owns the whole window so mpv's video surface has room to
- * show through the transparent background behind the overlay controls.
+ * Ordered teardown: stop mpv, then leave fullscreen. Sequential on purpose
+ * — an earlier version raced setFullscreen(false) against destroy() (both
+ * touch the main window, which mpv renders into) and reproducibly crashed
+ * the app natively.
+ */
+async function teardownPlayer(exitFullscreen: boolean) {
+  await destroy().catch(() => {});
+  if (exitFullscreen) {
+    await getCurrentWindow().setFullscreen(false).catch(() => {});
+  }
+}
+
+/**
+ * Playback screen: embeds mpv and drives it from a resolved Jellyfin
+ * PlaybackInfo. No AppShell chrome — the stage fills the window below the
+ * custom titlebar (and the whole window in fullscreen, where the titlebar
+ * hides).
+ *
+ * How the video gets on screen: tauri-plugin-libmpv embeds mpv as a native
+ * child of the main window, beneath the webview, and the page goes
+ * transparent so the video shows through behind the controls. The main
+ * window itself is opaque black (tauri.conf.json: `transparent: false`,
+ * with only the webview's background transparent), so whenever mpv hasn't
+ * drawn anything yet, or has just been torn down, what shows is black,
+ * never the desktop. That's why there's no frame-readiness timing here —
+ * the old desktop flash came from the window itself being transparent,
+ * which no amount of JS timing could fully cover.
  *
  * Audio/subtitle track selection is modeled on jellyfin-mpv-shim rather than
  * on querying mpv's own track-list at runtime: the track menu is built
@@ -115,44 +117,23 @@ export default function PlayerScreen() {
   const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   // True the instant handleClose starts (set synchronously, before any
-  // await) — forces .player-stage back opaque immediately on close, ahead
-  // of destroy() tearing mpv down, so there's no frame where mpv's native
-  // surface is gone but the stage is still transparent. See .player-stage
-  // in PlayerScreen.css for why the stage itself (not .player-video-rect)
-  // is what toggles opacity.
+  // await) — turns the page opaque again on the way out.
   const [closing, setClosing] = useState(false);
-  // True once mpv has actually configured/started painting real video — not
-  // merely that the loadfile command was accepted (status flips to
-  // "playing" as soon as that's ACKed, well before anything is on screen).
-  // Gating the stage's transparency on status alone left the whole
-  // resolve-PlaybackInfo/init/loadfile/demux/decode gap showing the raw
-  // desktop through the window, confirmed directly.
-  //
-  // Signal priority, earliest/most-specific first (arming is debounced to
-  // the first one that fires, see armVideoPaintingSoon):
-  //   1. "video-reconfig" — mpv's event for "the video output has
-  //      (re)configured its render surface for this file," i.e. the VO
-  //      itself, not just the decode/playback clock, is ready. Structurally
-  //      earlier/more specific than playback-restart for exactly the signal
-  //      we need (the thing that paints the window, not the thing that
-  //      advances the clock).
-  //   2. "playback-restart" — mpv's own event for "a frame is genuinely
-  //      flowing now," fired once decode/demux has truly resumed. Kept as a
-  //      fallback in case video-reconfig is ever skipped for some stream type.
-  //   3. first "time-pos" update — a playback-clock property, not a
-  //      frame-presented signal; last-resort backstop so the stage can never
-  //      get stuck opaque if both events above are somehow missed.
-  // Even the best of these (video-reconfig) only means the VO's render
-  // surface is configured, not that the OS compositor has actually put a
-  // frame on screen yet — confirmed directly that playback-restart/time-pos
-  // alone left a small residual flash. VIDEO_SETTLE_MS adds a short buffer
-  // after whichever signal fires first, to cover that last compositor-
-  // handoff gap without relying on a long fixed delay as the primary signal.
-  const [videoPainting, setVideoPainting] = useState(false);
-  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // True once mpv reports video actually flowing for the current load —
+  // only drives the "Loading…" message now, not any transparency.
+  const [videoStarted, setVideoStarted] = useState(false);
+  // Mirrors isFullscreen for the unmount cleanup, which can't read state.
+  const isFullscreenRef = useRef(false);
+  // Serializes fullscreen toggles so a held/rapid F key or a double-click
+  // landing mid-transition can't queue overlapping window resizes.
+  const fullscreenBusyRef = useRef(false);
+  // Set once handleClose has run the teardown, so the unmount cleanup
+  // doesn't repeat it.
+  const tornDownRef = useRef(false);
 
   const videoRectRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const startReportedRef = useRef(false);
   // Latest position, read by the progress-report interval and the unmount
   // cleanup without retriggering their effects on every tick. Also used to
@@ -183,16 +164,7 @@ export default function PlayerScreen() {
     (async () => {
       try {
         setStatus("loading");
-        setVideoPainting(false);
-        // Cancel any settle timer left armed from a previous load (a
-        // track-switch reload re-runs this effect without unmounting the
-        // component, so the cleanup function below never fires for it) —
-        // otherwise a timer armed just before the reload could fire mid-load
-        // and flip videoPainting true before the NEW stream has painted.
-        if (settleTimerRef.current) {
-          clearTimeout(settleTimerRef.current);
-          settleTimerRef.current = undefined;
-        }
+        setVideoStarted(false);
         // Only fetched once per mount, not re-fetched on a track-switch
         // reload — the ref already holds the last-read value by then.
         if (reloadToken === 0) {
@@ -245,16 +217,12 @@ export default function PlayerScreen() {
         setSelectedSubtitleIndex(subtitleIndex);
         startReportedRef.current = false;
 
-        // Only tear down an mpv instance that's actually live (see mpvLive's
-        // own comment) — this used to call destroy() unconditionally here,
-        // which tore down and rebuilt mpv's embedded native window on every
-        // single mount, even a fresh one with nothing to tear down, and
-        // that teardown+rebuild of mpv's own native surface is a flicker
-        // nothing on the CSS/webview side can smooth over.
-        if (mpvLive) {
-          await destroy().catch(() => {});
-          mpvLive = false;
-        }
+        // A track-switch reload re-runs this with the previous instance
+        // still alive, and the plugin's init() silently no-ops while one
+        // exists — so tear it down first. A no-op on a fresh mount. Safe to
+        // do unconditionally: with the window opaque, a torn-down mpv just
+        // leaves black showing.
+        await destroy().catch(() => {});
         const config: MpvConfig = {
           initialOptions: {
             vo: "gpu-next",
@@ -266,10 +234,8 @@ export default function PlayerScreen() {
           observedProperties: OBSERVED,
         };
         await init(config);
-        mpvLive = true;
         if (cancelled) {
           await destroy().catch(() => {});
-          mpvLive = false;
           return;
         }
         await command("loadfile", [resolved.streamUrl]);
@@ -328,21 +294,6 @@ export default function PlayerScreen() {
       if (initialVolume != null) setVolume(initialVolume);
       if (initialMute != null) setMuted(initialMute);
 
-      // Schedules videoPainting -> true a short VIDEO_SETTLE_MS after the
-      // FIRST readiness signal to fire (video-reconfig, playback-restart, or
-      // time-pos, in that priority — see videoPainting's own comment).
-      // Guarded by the ref so later/repeat signals (time-pos fires on every
-      // position update, not just the first) don't keep pushing the timer
-      // back; only ever arms once per load, reset to undefined at the top
-      // of every new load/reload.
-      const armVideoPaintingSoon = () => {
-        if (settleTimerRef.current) return;
-        settleTimerRef.current = setTimeout(() => {
-          settleTimerRef.current = undefined;
-          setVideoPainting(true);
-        }, VIDEO_SETTLE_MS);
-      };
-
       unlisten = await observeProperties(OBSERVED, ({ name, data }) => {
         switch (name) {
           case "pause":
@@ -352,13 +303,9 @@ export default function PlayerScreen() {
             const pos = data ?? 0;
             setTimePos(pos);
             latestPositionRef.current = pos;
-            // Last-resort fallback readiness signal (see videoPainting's own
-            // comment for the full priority list) — only a backstop in case
-            // both video-reconfig and playback-restart are ever missed for
-            // some stream type, so the stage can never get stuck opaque
-            // forever. armVideoPaintingSoon no-ops if already armed, so this
-            // has no effect once an earlier signal has already fired.
-            armVideoPaintingSoon();
+            // Backstop for the events below, so the loading message can't
+            // get stuck if neither fires for some stream type.
+            setVideoStarted(true);
             if (!startReportedRef.current && session && itemId && playSessionId) {
               startReportedRef.current = true;
               reportPlaybackStart(
@@ -389,14 +336,8 @@ export default function PlayerScreen() {
           setStatus("error");
           setErrorMessage("Playback failed (mpv reported an error loading the stream).");
         }
-        // See videoPainting's own comment for the full signal-priority
-        // rationale. video-reconfig (the VO's render surface is configured)
-        // and playback-restart (decode/demux has truly resumed) are both
-        // handled identically here — armVideoPaintingSoon only acts on
-        // whichever fires first, so listing both costs nothing and means
-        // video-reconfig gets used whenever it's the earlier of the two.
         if (event.event === "video-reconfig" || event.event === "playback-restart") {
-          armVideoPaintingSoon();
+          setVideoStarted(true);
         }
       });
     })();
@@ -404,10 +345,6 @@ export default function PlayerScreen() {
     return () => {
       unlisten?.();
       unlistenEvents?.();
-      if (settleTimerRef.current) {
-        clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = undefined;
-      }
     };
   }, [status, session, itemId, playSessionId, playMethod, mediaSource]);
 
@@ -467,26 +404,13 @@ export default function PlayerScreen() {
   }, [status]);
 
   const handleClose = useCallback(async () => {
-    // Go opaque *before* tearing mpv down — otherwise there's a frame where
-    // mpv's embedded surface is already destroyed but .player-stage is
-    // still transparent, exposing raw desktop through the (always-
-    // transparent, see tauri.conf.json) window underneath. This is a
-    // synchronous state update, so React applies it (and status is still
-    // "playing" — only `closing` changes) before any of the awaits below
-    // run, well ahead of destroy().
+    // Page back to opaque first — a synchronous state update, so the
+    // body.player-active layout effect drops it on the very next commit.
+    // Everything behind the page is black at every step below anyway; this
+    // just keeps the hand-off to the next screen a clean cut.
     setClosing(true);
+    tornDownRef.current = true;
 
-    // Exit fullscreen first, sequentially, and only if we're actually in
-    // it — deliberately not an unmount effect (see toggleFullscreen's
-    // comment on why that crashed before). Awaiting this before destroy()
-    // keeps the two window-surface operations ordered rather than racing.
-    // No maximize-state juggling needed here (see the decorations effect
-    // below and toggleFullscreen's own comment) — the player's own window
-    // is decorated, so Windows reconciles maximized/fullscreen on its own
-    // the same way it always did pre-redesign.
-    if (isFullscreen) {
-      await getCurrentWindow().setFullscreen(false).catch(() => {});
-    }
     if (session && itemId && playSessionId && startReportedRef.current) {
       await reportPlaybackStopped(
         session.api,
@@ -496,75 +420,97 @@ export default function PlayerScreen() {
         secondsToTicks(latestPositionRef.current),
       ).catch(() => {});
     }
-    await destroy().catch(() => {});
-    mpvLive = false;
+    await teardownPlayer(isFullscreenRef.current);
     const returnTo = searchParams.get("returnTo");
     navigate(returnTo || (itemId ? `/item/${itemId}` : "/"), { replace: true });
-  }, [session, itemId, playSessionId, mediaSource, navigate, searchParams, isFullscreen]);
+  }, [session, itemId, playSessionId, mediaSource, navigate, searchParams]);
 
-  // Clean up mpv if the component unmounts for any other reason (route change, etc.).
+  // Tear everything down if the screen unmounts any way other than
+  // handleClose (e.g. the mouse's back button navigating away).
   useEffect(() => {
     return () => {
-      destroy().catch(() => {});
-      mpvLive = false;
+      if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+      if (!tornDownRef.current) {
+        teardownPlayer(isFullscreenRef.current);
+      }
     };
   }, []);
 
-  // Restore native window decorations for the duration of this screen, and
-  // undo that on the way out — the rest of the app runs undecorated (see
-  // TitleBar.tsx/tauri.conf.json) for the custom titlebar, but that's what
-  // broke fullscreen here: an undecorated window's maximized state doesn't
-  // get reconciled with setFullscreen by Windows itself the way a decorated
-  // one's does (see toggleFullscreen's own comment for the full story —
-  // this was tried as an in-place unmaximize/remaximize dance first, which
-  // fixed the stuck-fullscreen bug but introduced a visible stutter of its
-  // own). The native titlebar this briefly brings back is a real, visible
-  // tradeoff (a ~30px strip at the top while windowed/maximized — gone
-  // again automatically once actually in fullscreen, since Windows hides
-  // the native titlebar for borderless/exclusive fullscreen on its own),
-  // accepted deliberately in exchange for a native, single-step,
-  // stutter-free maximize<->fullscreen transition.
-  //
-  // Plain mount/unmount, not gated on videoPainting/closing like
-  // body.player-active above — this has to be in place before the user can
-  // even reach the fullscreen button, not just once mpv has a frame up.
+  // Track real window fullscreen state, not just our own toggles, so the
+  // titlebar and the button icon stay right however fullscreen changes.
   useEffect(() => {
     const win = getCurrentWindow();
-    win.setDecorations(true).catch(() => {});
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const sync = () => {
+      win
+        .isFullscreen()
+        .then((fullscreen) => {
+          if (cancelled) return;
+          isFullscreenRef.current = fullscreen;
+          setIsFullscreen(fullscreen);
+        })
+        .catch(() => {});
+    };
+    sync();
+    win.onResized(sync).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
     return () => {
-      win.setDecorations(false).catch(() => {});
+      cancelled = true;
+      unlisten?.();
     };
   }, []);
 
-  // Let the window's own background show through (transparent) ONLY once mpv
-  // is actually painting a frame — the same videoPainting/closing readiness
-  // gate .player-stage itself uses (see its own state comment above), not
-  // merely "this screen is mounted". This used to be tied to mount/unmount
-  // alone, which was the actual cause of the every-open-after-the-first
-  // desktop flash: body sits underneath .player-stage, so the instant body
-  // went transparent on mount, the ONLY thing left opaque between the
-  // webview and the real (always-transparent-capable) native window was
-  // .player-stage's own fill — and there is a real stretch between mount
-  // and mpv's first painted frame (resolving PlaybackInfo, init(),
-  // loadfile(), demux/decode spin-up) where that stage fill is doing all
-  // the work alone. Gating body the same way .player-stage already is means
-  // body only ever goes transparent once there's truly something for it to
-  // reveal, so a timing seam at that moment has an opaque body backing it
-  // up instead of exposing the native window straight through.
-  // useLayoutEffect (not useEffect) so this class change lands in the same
-  // synchronous commit as the triggering render, before the browser gets a
-  // chance to paint an in-between frame.
-  useLayoutEffect(() => {
-    if (videoPainting && !closing) {
-      document.body.classList.add("player-active");
-    } else {
-      document.body.classList.remove("player-active");
-    }
+  // Keyboard shortcuts: F toggles fullscreen; Esc closes an open track menu,
+  // otherwise leaves fullscreen.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+      if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === "Escape") {
+        if (activeMenu) {
+          setActiveMenu(null);
+        } else if (isFullscreenRef.current) {
+          toggleFullscreen();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // toggleFullscreen only reads refs, so a stale closure of it is fine.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMenu]);
 
+  // The page is transparent (revealing mpv, or the window's own black
+  // behind it) for as long as the player is up, and goes opaque again the
+  // moment closing starts. useLayoutEffect so the class change lands in the
+  // same commit as the state change, with no painted in-between frame.
+  useLayoutEffect(() => {
+    document.body.classList.toggle("player-active", !closing);
     return () => {
       document.body.classList.remove("player-active");
     };
-  }, [videoPainting, closing]);
+  }, [closing]);
+
+  // Hides the custom titlebar and lets the stage fill the window (App.css,
+  // PlayerScreen.css) — in fullscreen only; windowed, the titlebar stays.
+  useLayoutEffect(() => {
+    document.body.classList.toggle("player-fullscreen", isFullscreen);
+    return () => {
+      document.body.classList.remove("player-fullscreen");
+    };
+  }, [isFullscreen]);
+
+  // Show the controls briefly when video first appears (and after each
+  // reload), then let them auto-hide like any mouse movement would.
+  useEffect(() => {
+    if (videoStarted) showControlsTemporarily();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoStarted]);
 
   function showControlsTemporarily() {
     setControlsVisible(true);
@@ -592,31 +538,44 @@ export default function PlayerScreen() {
     await setProperty("mute", !muted);
   }
 
-  // Deliberately a plain user-triggered toggle only — no effect ties this
-  // to mount/unmount. An earlier version called setFullscreen(false)
-  // unconditionally in an unmount cleanup (to "reset" the window on every
-  // close) and that reproducibly native-crashed the app: it raced Tauri's
-  // window-surface resize against destroy() tearing down mpv's "wid"
-  // embedding on the same HWND, on every single playback session — not
-  // just when fullscreen was ever used. This mirrors the plugin's own
-  // example app's Controls.tsx, which only calls setFullscreen from a
-  // button click and never from a lifecycle effect.
-  //
-  // A plain setFullscreen is all this needs — see the decorations effect
-  // below for why. (It wasn't, briefly: once the custom titlebar made the
-  // window undecorated, Windows' own maximize geometry started winning
-  // over a plain setFullscreen(true) call made while maximized — the
-  // window just stayed at its maximized size, taskbar strip and all — and
-  // working around that undecorated-only quirk in here [unmaximize/
-  // remaximize around the call, DWM transition-animation suppression to
-  // hide the resulting two-step resize] traded that bug for a visible
-  // stutter. Restoring decorations for this screen's own window state
-  // fixes the root cause instead: a decorated window reconciles
-  // maximized/fullscreen on its own, same as it always did pre-redesign.)
+  // Only ever called from user input (button, F/Esc, double-click) or the
+  // ordered teardown — never raced against mpv init/destroy. The undecorated
+  // window's fullscreen-while-maximized bug is fixed natively (see the
+  // WM_NCCALCSIZE hook in src-tauri/src/fullscreen_fix.rs), so a plain
+  // setFullscreen is all this needs.
   async function toggleFullscreen() {
-    const next = !isFullscreen;
-    await getCurrentWindow().setFullscreen(next);
-    setIsFullscreen(next);
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    try {
+      const win = getCurrentWindow();
+      const next = !(await win.isFullscreen());
+      await win.setFullscreen(next);
+      isFullscreenRef.current = next;
+      setIsFullscreen(next);
+    } catch {
+      // Window API failure — leave state as the resize listener reports it.
+    } finally {
+      fullscreenBusyRef.current = false;
+    }
+  }
+
+  // Single click toggles pause, double-click toggles fullscreen (see
+  // CLICK_TO_PAUSE_DELAY_MS).
+  function handleVideoClick(e: React.MouseEvent) {
+    if (e.detail > 1) return; // second click of a double-click
+    if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+    clickTimerRef.current = setTimeout(() => {
+      clickTimerRef.current = undefined;
+      togglePause().catch(() => {});
+    }, CLICK_TO_PAUSE_DELAY_MS);
+  }
+
+  function handleVideoDoubleClick() {
+    if (clickTimerRef.current) {
+      clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = undefined;
+    }
+    toggleFullscreen();
   }
 
   /** Forces the init effect to re-resolve PlaybackInfo and reload mpv with a new stream selection. */
@@ -684,15 +643,10 @@ export default function PlayerScreen() {
   const endsAtLabel =
     duration > 0 && !paused ? formatClockTime(new Date(Date.now() + (duration - timePos) * 1000)) : null;
 
-  // .player-stage is opaque by default and only turns transparent once mpv
-  // has actually delivered a real frame (videoPainting) and we're not in
-  // the process of closing — see the CSS comment on .player-stage, and
-  // videoPainting's own comment, for why this (not status, and not
-  // .player-video-rect, which must stay statically transparent) is what
-  // toggles.
+  // Transparent exactly when body is (see the player-active layout effect).
   const stageClasses = [
     "player-stage",
-    videoPainting && !closing ? "stage-video-active" : "",
+    closing ? "" : "stage-video-active",
     controlsVisible ? "" : "player-stage-cursor-hidden",
   ]
     .filter(Boolean)
@@ -703,26 +657,26 @@ export default function PlayerScreen() {
       <div
         ref={videoRectRef}
         className="player-video-rect"
-        // Click-anywhere-to-toggle-pause, like every other video player —
-        // but only on a plain click on the video area itself, not on the
-        // controls overlay (which sits in its own stacking layer above this).
-        onClick={status === "playing" ? togglePause : undefined}
+        // Click to pause, double-click for fullscreen — only on the video
+        // area itself, not the controls overlay (its own stacking layer).
+        onClick={status === "playing" ? handleVideoClick : undefined}
+        onDoubleClick={handleVideoDoubleClick}
       />
 
-      {/* Shown for the whole stretch the stage stays opaque with nothing
-          to reveal yet — not just status === "loading" (PlaybackInfo/init/
-          loadfile), but also the gap right after status flips to
-          "playing" where mpv has accepted loadfile but hasn't actually
-          decoded/painted a frame yet (videoPainting still false). Without
-          this condition covering that second gap too, closing it (see
-          .player-stage's CSS comment) traded a desktop flash for a
-          same-length stretch of blank black screen with no feedback at
-          all, which is its own regression. Excludes status === "error":
-          videoPainting is also false there (it only ever becomes true via
-          a real time-pos update), but the error overlay below already
-          covers that case on its own. */}
-      {!videoPainting && !closing && status !== "error" && (
-        <div className="player-overlay-message">Loading playback info…</div>
+      {/* Until mpv reports video flowing for this load (first open or a
+          track-switch reload). Fades in only after a short delay (see
+          .player-loading), so a fast start goes straight from black to
+          video with nothing in between; a slow one (transcode spin-up, slow
+          server) gets a quiet spinner plus a way back out. */}
+      {!videoStarted && !closing && status !== "error" && (
+        <div className="player-loading">
+          <button className="player-icon-btn player-loading-back" onClick={handleClose} aria-label="Back">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <div className="player-spinner" role="status" aria-label="Loading" />
+        </div>
       )}
 
       {status === "error" && (
@@ -732,8 +686,11 @@ export default function PlayerScreen() {
         </div>
       )}
 
-      {status === "playing" && controlsVisible && (
-        <div className="player-controls">
+      {/* Only once video is actually on screen — before that there's
+          nothing to scrub, and an empty bar over black reads as broken.
+          Stays mounted while hidden so it can fade (.player-controls-hidden). */}
+      {status === "playing" && videoStarted && !closing && (
+        <div className={controlsVisible ? "player-controls" : "player-controls player-controls-hidden"}>
           {/* Top: back button + a quiet title block — series name (muted,
               small) above the episode/movie title (serif, same pairing as
               HeroBanner), not a loud amber eyebrow row. */}

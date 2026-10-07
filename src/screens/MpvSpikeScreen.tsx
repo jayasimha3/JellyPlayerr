@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   init,
   destroy,
@@ -23,6 +23,9 @@ import {
  * for a Jellyfin stream URL), play/pause/seek via mpv commands, and
  * time-pos/duration/pause property observation (stand-in for the progress
  * reporting PlayerScreen will need).
+ *
+ * The default URL is mpv's own generated test pattern, so this works
+ * offline (the original sample-video URL went 403).
  */
 
 const OBSERVED = [
@@ -35,13 +38,19 @@ const OBSERVED = [
 export default function MpvSpikeScreen() {
   const [status, setStatus] = useState("not initialized");
   const [url, setUrl] = useState(
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+    "av://lavfi:testsrc2=size=1280x720:rate=30",
   );
   const [paused, setPaused] = useState(true);
   const [timePos, setTimePos] = useState<number | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const videoRectRef = useRef<HTMLDivElement>(null);
   const initializedRef = useRef(false);
+
+  // Same as PlayerScreen: body's opaque background would hide mpv's video.
+  useLayoutEffect(() => {
+    document.body.classList.add("player-active");
+    return () => document.body.classList.remove("player-active");
+  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;

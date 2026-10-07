@@ -46,18 +46,14 @@ body,
 /* Fills the viewport below the fixed 32px titlebar. AppShell (and the
    pre-auth screens) size themselves against this rather than the raw
    viewport (h-screen), so they never run underneath the titlebar.
-   PlayerScreen bypasses this entirely via its own `position: fixed; inset:
-   0` stage, which deliberately ignores normal layout flow. */
+   PlayerScreen's stage is position: fixed and positions itself (below the
+   titlebar, or the whole window in fullscreen — see PlayerScreen.css). */
 .app-content {
   position: fixed;
   top: 32px;
   left: 0;
   right: 0;
   bottom: 0;
-}
-
-body.player-active .app-content {
-  top: 0;
 }
 
 body {
@@ -69,11 +65,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* PlayerScreen toggles this on <body> while mounted. mpv renders into a
-   native child window beneath the webview surface (see PlayerScreen.css);
-   body's normal opaque background would otherwise paint over it even
-   though .player-stage itself is transparent — an ancestor's opaque fill
-   still hides a transparent descendant in the composited webview surface. */
+/* PlayerScreen toggles this on <body> while playing. mpv renders into a
+   native child window beneath the webview (tauri-plugin-libmpv); body's
+   normal opaque background would otherwise paint over it even though
+   .player-stage itself is transparent — an ancestor's opaque fill still
+   hides a transparent descendant. */
 body.player-active {
   background-color: transparent;
 }
@@ -112,9 +108,8 @@ body.player-active {
 
    Fixed at the very top of the window, above AppShell/every screen (see
    App.tsx) including the pre-auth ones that don't use AppShell at all.
-   Hidden outright on PlayerScreen (see body.player-active below) — the
-   player is meant to be full-window chrome, same as it already was before
-   decorations existed to turn off. */
+   Stays visible on PlayerScreen while windowed, like a native titlebar;
+   hidden only in fullscreen (body.player-fullscreen, set by PlayerScreen). */
 .titlebar {
   position: fixed;
   top: 0;
@@ -138,7 +133,7 @@ body.player-active {
   user-select: none;
 }
 
-body.player-active .titlebar {
+body.player-fullscreen .titlebar {
   display: none;
 }
 

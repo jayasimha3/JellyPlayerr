@@ -1,3 +1,5 @@
+use tauri_plugin_window_state::StateFlags;
+
 mod arr_config;
 mod credentials;
 mod radarr;
@@ -5,6 +7,8 @@ mod seerr;
 mod servers;
 mod settings;
 mod sonarr;
+// Windows-only (raw Win32); this app only targets Windows.
+mod fullscreen_fix;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -12,13 +16,26 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_libmpv::init())
         // Restores the main window's last size/position/maximized state on
-        // startup and saves it on resize/move/close — the "window state
-        // memory" half of the custom-titlebar work (the titlebar itself is
-        // a React component since `decorations: false` removes the native
-        // one entirely; see TitleBar.tsx). Default flags cover exactly
-        // size+position+maximized+visibility, which is all this app wants
-        // (no monitor/fullscreen-specific restore quirks).
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // startup and saves it on resize/move/close. Restricted to those
+        // (plus visibility) on purpose: the plugin's default is every flag,
+        // which would also persist DECORATIONS and FULLSCREEN — closing the
+        // app mid-playback in fullscreen would relaunch it fullscreen, and
+        // the window must always stay undecorated for the custom titlebar
+        // (see TitleBar.tsx).
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::VISIBLE,
+                )
+                .build(),
+        )
+        // Lets the undecorated window go fullscreen while maximized — see
+        // fullscreen_fix.rs. setup runs on the main thread, which owns the
+        // window.
+        .setup(|app| {
+            fullscreen_fix::install(app.handle())?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             servers::list_servers,
             servers::save_server,
