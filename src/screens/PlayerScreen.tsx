@@ -22,6 +22,7 @@ import {
   reportPlaybackStopped,
   secondsToTicks,
   ticksToSeconds,
+  buildExternalSubtitleUrl,
   type MediaSourceInfo,
   PlayMethod,
 } from "../lib/playback";
@@ -35,6 +36,13 @@ import {
 } from "../lib/trackSelection";
 import { getSettings, DEFAULT_SETTINGS, buildSubtitleMpvOptions, type AppSettings } from "../lib/settingsStore";
 import { getUserConfiguration, SubtitlePlaybackMode, type UserConfiguration } from "../lib/jellyfinUserPrefs";
+import {
+  getIntroOutroSegments,
+  findActiveSegment,
+  skipLabelFor,
+  type MediaSegmentDto,
+} from "../lib/mediaSegments";
+import { buildStreamInfo } from "../lib/streamInfo";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
@@ -68,6 +76,36 @@ async function teardownPlayer(exitFullscreen: boolean) {
   if (exitFullscreen) {
     await getCurrentWindow().setFullscreen(false).catch(() => {});
   }
+}
+
+/**
+ * Resolves once mpv's own "file-loaded" event fires for the file just
+ * queued with loadfile (i.e. mpv has actually demuxed it and knows its
+ * track list) — or on "end-file" with an error, or after a generous
+ * timeout, whichever comes first, so a stream type/situation that never
+ * fires either event can't hang playback forever. loadfile's own promise
+ * only covers the IPC call being accepted, not mpv finishing the open, so
+ * callers that need the track list to exist (sid/aid) must wait on this
+ * first — see its call site for the "error accessing property" failure
+ * this exists to avoid.
+ */
+async function waitForFileLoaded(timeoutMs = 8000): Promise<void> {
+  return new Promise((resolve) => {
+    let unlisten: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      unlisten?.();
+      resolve();
+    }, timeoutMs);
+    listenEvents((event) => {
+      if (event.event === "file-loaded" || (event.event === "end-file" && event.reason === "error")) {
+        clearTimeout(timer);
+        unlisten?.();
+        resolve();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+  });
 }
 
 /**
@@ -112,10 +150,42 @@ export default function PlayerScreen() {
   const [timePos, setTimePos] = useState(0);
   const [duration, setDuration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
+  // While the user is actively dragging the scrubber thumb, holds the
+  // in-progress value so the input stays responsive to pointer movement
+  // without mpv's own time-pos observer yanking it back to the (lagging)
+  // real playback position on every tick — and so the real seek command
+  // only fires once, on release, instead of on every intermediate value a
+  // dragged <input type="range"> reports (which is most of them), which is
+  // what caused the stutter: each one is a real mpv seek that interrupts
+  // whatever the previous one was still doing.
+  const [scrubValue, setScrubValue] = useState<number | null>(null);
+  // Seconds under the pointer while hovering the scrubber (not dragging —
+  // that's scrubValue), purely for the hover-time tooltip. Null when the
+  // pointer isn't over the track.
+  const [hoverSeconds, setHoverSeconds] = useState<number | null>(null);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
-  const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | null>(null);
+  const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | "info" | null>(null);
+  // mpv's hwdec-current, read each time the playback info panel opens —
+  // mpv can fall back from hardware to software decoding mid-file, so a
+  // value read once at load could go stale.
+  const [hwdecCurrent, setHwdecCurrent] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // Intro/Outro segments for the current item (Jellyfin's built-in Media
+  // Segments feature — see lib/mediaSegments.ts), and whichever one
+  // currently contains timePos, if any. Empty/null whenever the feature is
+  // off or the server has no segment provider installed.
+  const [segments, setSegments] = useState<MediaSegmentDto[]>([]);
+  const [activeSegment, setActiveSegment] = useState<MediaSegmentDto | null>(null);
+  // User-dismissed this specific segment (by Id) for the current item —
+  // e.g. clicked the skip button already, or closed it — so it doesn't pop
+  // back up for the remainder of that same segment's range after a seek
+  // lands back inside it.
+  const dismissedSegmentIdRef = useRef<string | null>(null);
+  // Last segment Id (or null) already logged by the time-pos observer, so
+  // console logging only fires on an actual enter/leave transition instead
+  // of every tick (several times a second).
+  const lastLoggedSegmentIdRef = useRef<string | null | undefined>(undefined);
   // True the instant handleClose starts (set synchronously, before any
   // await) — turns the page opaque again on the way out.
   const [closing, setClosing] = useState(false);
@@ -131,8 +201,15 @@ export default function PlayerScreen() {
   // doesn't repeat it.
   const tornDownRef = useRef(false);
 
+  // Shows a minimal volume/mute indicator in the top-right corner, briefly,
+  // independent of the main controls' visibility — so the volume and mute
+  // keyboard shortcuts give feedback even while the cursor's been idle and
+  // the regular transport bar has faded out. Null hides it.
+  const [volumeIndicator, setVolumeIndicator] = useState<{ volume: number; muted: boolean } | null>(null);
+
   const videoRectRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const volumeIndicatorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const startReportedRef = useRef(false);
   // Latest position, read by the progress-report interval and the unmount
@@ -174,6 +251,20 @@ export default function PlayerScreen() {
         const detail = await getItemDetail(session.api, session.userId, itemId);
         if (cancelled) return;
         setItem(detail);
+
+        // Not re-fetched on a track-switch reload (reloadToken > 0) — same
+        // item, same segments. Gated on the setting so it's skipped
+        // entirely when the feature is off.
+        if (reloadToken === 0) {
+          dismissedSegmentIdRef.current = null;
+          setActiveSegment(null);
+          if (settingsRef.current.skip_intro_outro) {
+            setSegments(await getIntroOutroSegments(session.api, itemId));
+          } else {
+            console.log("[mediaSegments] skip_intro_outro setting is off — not fetching segments");
+            setSegments([]);
+          }
+        }
 
         const pending = pendingStreamSelectionRef.current;
         const resumeTicks =
@@ -240,16 +331,57 @@ export default function PlayerScreen() {
         }
         await command("loadfile", [resolved.streamUrl]);
 
-        // External subtitles (sidecar files Jellyfin can serve by URL)
-        // aren't demuxed from the stream itself — mpv only knows about
-        // them once explicitly added. Embed subtitles need no extra step
-        // here; mpv already has them from the stream it just loaded.
+        // loadfile only enqueues the open — mpv demuxes the file and builds
+        // its track list asynchronously after that, surfaced via the
+        // "file-loaded" event. Wait for it (with a generous timeout as a
+        // backstop, in case this mpv build/situation never fires it for
+        // some stream type) before touching track selection at all, since
+        // the track list doesn't exist yet otherwise.
+        await waitForFileLoaded();
+
+        // mpv auto-selects a subtitle track on its own once loadfile demuxes
+        // the file (its own --sid=auto heuristic, keyed off the container's
+        // disposition flags / --slang) — which frequently does *not* match
+        // the track Jellyfin/this app just resolved as the default above.
+        // Left alone, that produces exactly the bug this block exists to
+        // avoid: the UI confidently shows e.g. "English" selected while mpv
+        // is actually playing a different track, or none at all. So every
+        // case — off, Embed, External — is always driven explicitly here
+        // rather than trusting mpv's own default to agree with it.
         // Uses the just-resolved subtitleIndex (not just `pending`) so a
-        // server-default or preferred-language external subtitle gets
-        // added on the very first load too, not only after a manual pick.
-        const subtitleOption = map.subtitleOptions.find((s) => s.index === subtitleIndex);
-        if (subtitleOption?.deliveryMethod === SubtitleDeliveryMethod.External && subtitleOption.deliveryUrl) {
-          await command("sub-add", [subtitleOption.deliveryUrl]).catch(() => {});
+        // server-default or preferred-language subtitle is actually applied
+        // on the very first load too, not only after a manual pick.
+        if (subtitleIndex === "off") {
+          // setProperty("sid", ...) rejects with mpv's own "error accessing
+          // property" regardless of value here — this plugin's set_property
+          // always sends the value JSON-encoded through a native shim that
+          // sid/aid specifically don't seem to accept (plain properties like
+          // "volume" work fine through it). mpv's "set" input command hits a
+          // different native entry point (the same one sub-add already uses
+          // successfully) and is the documented equivalent of --sid=<value>,
+          // so track selection goes through command("set", ...) instead.
+          await command("set", ["sid", "no"]).catch((e) => console.error("[subtitles] sid=no failed", e));
+        } else {
+          const subtitleOption = map.subtitleOptions.find((s) => s.index === subtitleIndex);
+          if (subtitleOption?.deliveryMethod === SubtitleDeliveryMethod.External && subtitleOption.deliveryUrl) {
+            // External subtitles (sidecar files Jellyfin can serve by URL)
+            // aren't demuxed from the stream itself — mpv only knows about
+            // them once explicitly added. sub-add's default flags arg is
+            // "select", so no separate sid set is needed for this branch.
+            const absoluteUrl = buildExternalSubtitleUrl(session.api, subtitleOption.deliveryUrl);
+            await command("sub-add", [absoluteUrl]).catch((e) =>
+              console.error("[subtitles] sub-add failed", absoluteUrl, e),
+            );
+          } else {
+            const localIndex = map.subtitleLocalIndex.get(subtitleIndex);
+            if (localIndex == null) {
+              console.error("[subtitles] no local mpv index for Jellyfin subtitle index", subtitleIndex, subtitleOption);
+            } else {
+              await command("set", ["sid", localIndex]).catch((e) =>
+                console.error("[subtitles] sid set failed", localIndex, e),
+              );
+            }
+          }
         }
 
         setStatus("playing");
@@ -306,6 +438,33 @@ export default function PlayerScreen() {
             // Backstop for the events below, so the loading message can't
             // get stuck if neither fires for some stream type.
             setVideoStarted(true);
+            const segment = findActiveSegment(segments, pos);
+            const isDismissed = segment != null && segment.Id === dismissedSegmentIdRef.current;
+            // Once playback has moved on to a different (or no) segment,
+            // the old dismissal no longer applies — e.g. the user rewinds
+            // back into the same segment later and should see the button
+            // again.
+            if (!isDismissed) dismissedSegmentIdRef.current = null;
+            const nextActiveSegment = isDismissed ? null : segment;
+            // Logged only on transitions (not every tick, which would spam
+            // the console several times a second) — lets you see exactly
+            // when the button should appear/disappear and why, e.g. a
+            // segment entered but immediately suppressed because dismissed.
+            if (nextActiveSegment?.Id !== lastLoggedSegmentIdRef.current) {
+              lastLoggedSegmentIdRef.current = nextActiveSegment?.Id ?? null;
+              if (nextActiveSegment) {
+                console.log(
+                  `[mediaSegments] entered ${nextActiveSegment.Type} segment at ${pos.toFixed(1)}s — showing skip button`,
+                );
+              } else if (segment && isDismissed) {
+                console.log(
+                  `[mediaSegments] inside ${segment.Type} segment at ${pos.toFixed(1)}s but it was dismissed — button hidden`,
+                );
+              } else {
+                console.log(`[mediaSegments] left segment range at ${pos.toFixed(1)}s — hiding skip button`);
+              }
+            }
+            setActiveSegment(nextActiveSegment);
             if (!startReportedRef.current && session && itemId && playSessionId) {
               startReportedRef.current = true;
               reportPlaybackStart(
@@ -346,7 +505,7 @@ export default function PlayerScreen() {
       unlisten?.();
       unlistenEvents?.();
     };
-  }, [status, session, itemId, playSessionId, playMethod, mediaSource]);
+  }, [status, session, itemId, playSessionId, playMethod, mediaSource, segments]);
 
   // Seek to the resume position once mpv has actually loaded the file
   // (duration becomes known) — loadfile's own start-time isn't used here
@@ -367,6 +526,19 @@ export default function PlayerScreen() {
     }
   }, [status, duration, startTimeTicks, playMethod]);
 
+  useEffect(() => {
+    if (activeMenu !== "info") return;
+    let cancelled = false;
+    getProperty("hwdec-current", "string")
+      .then((value) => {
+        if (!cancelled) setHwdecCurrent(value);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMenu]);
+
   // Periodic progress reporting while playing.
   useEffect(() => {
     if (status !== "playing" || !session || !itemId || !playSessionId) return;
@@ -385,6 +557,19 @@ export default function PlayerScreen() {
   }, [status, session, itemId, playSessionId, playMethod, mediaSource, paused]);
 
   // Keep mpv's visible video region matched to the full-bleed stage div.
+  //
+  // mpv is embedded directly into the main window's own HWND (tauri-plugin-
+  // libmpv's `wid` mode — see its desktop.rs), and resizes its render
+  // surface via its own internal win32 WM_SIZE handling, entirely outside
+  // this app's or the plugin's control. That internal handling has a known
+  // class of bug (upstream mpv's w32_common.c) where it caches a stale
+  // client rect across the *first* WM_SIZE delivered right after the
+  // embedded surface was just created — i.e. exactly "maximize right after
+  // loading a video" — so the video briefly renders at the old size until a
+  // second resize (minimize, then maximize again) gives mpv a WM_SIZE against
+  // an already-settled cache. Re-sending the current margin ratio shortly
+  // after detecting a maximize transition is a deliberate extra nudge that
+  // mimics that second resize, without needing a real one from the user.
   useEffect(() => {
     const el = videoRectRef.current;
     if (!el || status !== "playing") return;
@@ -400,7 +585,39 @@ export default function PlayerScreen() {
     const observer = new ResizeObserver(update);
     observer.observe(el);
     update();
-    return () => observer.disconnect();
+
+    const win = getCurrentWindow();
+    let cancelled = false;
+    let wasMaximized = false;
+    let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+    win.isMaximized().then((m) => {
+      wasMaximized = m;
+    }).catch(() => {});
+    const onResized = () => {
+      win
+        .isMaximized()
+        .then((isMaximized) => {
+          if (cancelled) return;
+          if (isMaximized && !wasMaximized) {
+            clearTimeout(nudgeTimer);
+            nudgeTimer = setTimeout(update, 120);
+          }
+          wasMaximized = isMaximized;
+        })
+        .catch(() => {});
+    };
+    let unlistenResized: (() => void) | undefined;
+    win.onResized(onResized).then((fn) => {
+      if (cancelled) fn();
+      else unlistenResized = fn;
+    });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(nudgeTimer);
+      unlistenResized?.();
+      observer.disconnect();
+    };
   }, [status]);
 
   const handleClose = useCallback(async () => {
@@ -430,6 +647,7 @@ export default function PlayerScreen() {
   useEffect(() => {
     return () => {
       if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+      if (volumeIndicatorTimerRef.current) clearTimeout(volumeIndicatorTimerRef.current);
       if (!tornDownRef.current) {
         teardownPlayer(isFullscreenRef.current);
       }
@@ -463,27 +681,82 @@ export default function PlayerScreen() {
     };
   }, []);
 
-  // Keyboard shortcuts: F toggles fullscreen; Esc closes an open track menu,
-  // otherwise leaves fullscreen.
+  // Keyboard shortcuts: F fullscreen, Space/K play-pause, Left/Right seek
+  // ±10s (same step as the skip buttons), Up/Down volume ±5, M mute, Esc
+  // closes an open track menu or else leaves fullscreen. Suppressed while a
+  // track menu is open (except Esc) — same reasoning as the mouse lockout
+  // in .player-controls-locked: a key meant to interact with the menu
+  // shouldn't also drive playback underneath it. Also skipped while
+  // anything in the page itself has focus (e.g. a range input just
+  // dragged with the mouse) so arrow keys there adjust that control
+  // instead of double-handling as a player shortcut.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
-      if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        toggleFullscreen();
-      } else if (e.key === "Escape") {
+      if (e.key === "Escape") {
         if (activeMenu) {
           setActiveMenu(null);
         } else if (isFullscreenRef.current) {
           toggleFullscreen();
         }
+        return;
+      }
+      if (activeMenu) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "BUTTON")) return;
+      switch (e.key) {
+        case "f":
+        case "F":
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        case " ":
+        case "k":
+        case "K":
+          e.preventDefault();
+          togglePause().catch(() => {});
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          seekRelative(-10).catch(() => {});
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          seekRelative(10).catch(() => {});
+          break;
+        case "ArrowUp": {
+          e.preventDefault();
+          const nextVolume = Math.min(100, volume + 5);
+          handleVolumeChange(nextVolume).catch(() => {});
+          // Raising volume also unmutes (see handleVolumeChange) — reflect
+          // that in the indicator immediately rather than waiting on the
+          // mute property round-trip through mpv's observer.
+          flashVolumeIndicator({ volume: nextVolume, muted: false });
+          break;
+        }
+        case "ArrowDown": {
+          e.preventDefault();
+          const nextVolume = Math.max(0, volume - 5);
+          handleVolumeChange(nextVolume).catch(() => {});
+          flashVolumeIndicator({ volume: nextVolume, muted: false });
+          break;
+        }
+        case "m":
+        case "M":
+          e.preventDefault();
+          toggleMute().catch(() => {});
+          flashVolumeIndicator({ volume, muted: !muted });
+          break;
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-    // toggleFullscreen only reads refs, so a stale closure of it is fine.
+    // toggleFullscreen/togglePause/seekRelative/toggleMute only read refs or
+    // are plain mpv commands, so a stale closure of those is fine — volume
+    // and muted are the values that actually need to be current (they're
+    // read, not just dispatched), hence the explicit dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMenu]);
+  }, [activeMenu, volume, muted]);
 
   // The page is transparent (revealing mpv, or the window's own black
   // behind it) for as long as the player is up, and goes opaque again the
@@ -518,12 +791,27 @@ export default function PlayerScreen() {
     hideTimerRef.current = setTimeout(() => setControlsVisible(false), 3000);
   }
 
+  /** Briefly shows the top-right volume/mute indicator — see volumeIndicator. */
+  function flashVolumeIndicator(next: { volume: number; muted: boolean }) {
+    setVolumeIndicator(next);
+    if (volumeIndicatorTimerRef.current) clearTimeout(volumeIndicatorTimerRef.current);
+    volumeIndicatorTimerRef.current = setTimeout(() => setVolumeIndicator(null), 1200);
+  }
+
   async function togglePause() {
     await command("cycle", ["pause"]);
   }
 
   async function seekRelative(deltaSeconds: number) {
     await command("seek", [deltaSeconds, "relative"]);
+  }
+
+  /** Jumps to the end of the active Intro/Outro segment and dismisses its button for this pass through. */
+  async function skipActiveSegment() {
+    if (!activeSegment) return;
+    dismissedSegmentIdRef.current = activeSegment.Id ?? null;
+    setActiveSegment(null);
+    await command("seek", [ticksToSeconds(activeSegment.EndTicks ?? 0), "absolute"]).catch(() => {});
   }
 
   async function handleVolumeChange(next: number) {
@@ -560,8 +848,14 @@ export default function PlayerScreen() {
   }
 
   // Single click toggles pause, double-click toggles fullscreen (see
-  // CLICK_TO_PAUSE_DELAY_MS).
+  // CLICK_TO_PAUSE_DELAY_MS). While a track menu is open, a click here is
+  // the user clicking off it to dismiss it — close the menu instead of
+  // also pausing/resuming underneath.
   function handleVideoClick(e: React.MouseEvent) {
+    if (activeMenu) {
+      setActiveMenu(null);
+      return;
+    }
     if (e.detail > 1) return; // second click of a double-click
     if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
     clickTimerRef.current = setTimeout(() => {
@@ -593,7 +887,9 @@ export default function PlayerScreen() {
     }
     const localIndex = trackMap.audioLocalIndex.get(index);
     if (localIndex == null) return; // external audio tracks aren't supported by mpv's aid
-    await setProperty("aid", localIndex);
+    // See selectSubtitleTrack's sid comment — setProperty rejects aid/sid
+    // outright, so track selection goes through mpv's "set" input command.
+    await command("set", ["aid", localIndex]);
     setSelectedAudioIndex(index);
   }
 
@@ -605,7 +901,9 @@ export default function PlayerScreen() {
       return;
     }
     if (index === "off") {
-      await setProperty("sid", false);
+      // command("set", ...) instead of setProperty — see the init effect's
+      // sid="off" handling above for why.
+      await command("set", ["sid", "no"]);
       setSelectedSubtitleIndex("off");
       return;
     }
@@ -619,8 +917,11 @@ export default function PlayerScreen() {
       return;
     }
     const localIndex = trackMap.subtitleLocalIndex.get(index);
-    if (localIndex == null) return;
-    await setProperty("sid", localIndex);
+    if (localIndex == null) {
+      console.error("[subtitles] no local mpv index for Jellyfin subtitle index", index, option);
+      return;
+    }
+    await command("set", ["sid", localIndex]).catch((e) => console.error("[subtitles] sid set failed", localIndex, e));
     setSelectedSubtitleIndex(index);
   }
 
@@ -640,6 +941,16 @@ export default function PlayerScreen() {
   // allowance for pauses) — only meaningful once mpv has reported a real
   // duration, and only shown while actually playing (frozen/misleading
   // while paused, since the remaining-time countdown isn't advancing).
+  const streamInfo =
+    activeMenu === "info" && mediaSource
+      ? buildStreamInfo({
+          mediaSource,
+          playMethod,
+          audioIndex: selectedAudioIndex,
+          subtitleIndex: selectedSubtitleIndex,
+          hwdecCurrent,
+        })
+      : null;
   const endsAtLabel =
     duration > 0 && !paused ? formatClockTime(new Date(Date.now() + (duration - timePos) * 1000)) : null;
 
@@ -653,7 +964,7 @@ export default function PlayerScreen() {
     .join(" ");
 
   return (
-    <div className={stageClasses} onMouseMove={showControlsTemporarily} onMouseLeave={() => setControlsVisible(false)}>
+    <div className={stageClasses} onMouseMove={showControlsTemporarily}>
       <div
         ref={videoRectRef}
         className="player-video-rect"
@@ -662,6 +973,29 @@ export default function PlayerScreen() {
         onClick={status === "playing" ? handleVideoClick : undefined}
         onDoubleClick={handleVideoDoubleClick}
       />
+
+      {/* Top-right volume/mute indicator — flashed briefly by the volume
+          and mute keyboard shortcuts (flashVolumeIndicator). Sits outside
+          .player-controls so it stays visible even while the regular
+          transport bar has auto-hidden after mouse idle. */}
+      {volumeIndicator && (
+        <div className="player-volume-indicator">
+          {volumeIndicator.muted || volumeIndicator.volume === 0 ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M11 5 6 9H2v6h4l5 4V5z" />
+              <path d="M16 9l5 5M21 9l-5 5" />
+            </svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M11 5 6 9H2v6h4l5 4V5z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            </svg>
+          )}
+          <span className="player-volume-indicator-value">
+            {volumeIndicator.muted ? "Muted" : `${Math.round(volumeIndicator.volume)}%`}
+          </span>
+        </div>
+      )}
 
       {/* Until mpv reports video flowing for this load (first open or a
           track-switch reload). Fades in only after a short delay (see
@@ -690,7 +1024,24 @@ export default function PlayerScreen() {
           nothing to scrub, and an empty bar over black reads as broken.
           Stays mounted while hidden so it can fade (.player-controls-hidden). */}
       {status === "playing" && videoStarted && !closing && (
-        <div className={controlsVisible ? "player-controls" : "player-controls player-controls-hidden"}>
+        <div
+          className={controlsVisible ? "player-controls" : "player-controls player-controls-hidden"}
+          // While a track menu is open, the first click anywhere outside it
+          // (including on another control underneath) dismisses the menu
+          // and is swallowed rather than also activating whatever it
+          // landed on — capture phase so this runs before the control's
+          // own onClick. The menu-toggle buttons opt back in via
+          // data-menu-toggle so clicking one still switches/closes menus
+          // normally instead of being eaten here.
+          onClickCapture={(e) => {
+            if (!activeMenu) return;
+            const target = e.target as HTMLElement;
+            if (target.closest(".player-menu") || target.closest("[data-menu-toggle]")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setActiveMenu(null);
+          }}
+        >
           {/* Top: back button + a quiet title block — series name (muted,
               small) above the episode/movie title (serif, same pairing as
               HeroBanner), not a loud amber eyebrow row. */}
@@ -712,7 +1063,28 @@ export default function PlayerScreen() {
           </div>
 
           {activeMenu && trackMap && (
-            <div className="player-menu" onClick={(e) => e.stopPropagation()}>
+            <div
+              className={activeMenu === "info" ? "player-menu player-menu-info" : "player-menu"}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {activeMenu === "info" && streamInfo && (
+                <>
+                  <div className="player-menu-title player-info-heading">
+                    Playback info
+                    <span className={streamInfo.isTranscoding ? "player-info-method transcoding" : "player-info-method"}>
+                      {streamInfo.playMethodLabel}
+                    </span>
+                  </div>
+                  <div className="player-info-rows">
+                    {streamInfo.rows.map(([label, value]) => (
+                      <div key={label} className="player-info-row">
+                        <span className="player-info-label">{label}</span>
+                        <span className="player-info-value">{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
               {activeMenu === "audio" && (
                 <>
                   <div className="player-menu-title">Audio</div>
@@ -757,7 +1129,7 @@ export default function PlayerScreen() {
               play·pause / skip-forward10 grouped on the left, then on the
               right mute + a volume slider, a divider, and tracks/fullscreen.
               Row 2 is the scrubber alone on its own full-width row. */}
-          <div className="player-controls-bottom">
+          <div className={activeMenu ? "player-controls-bottom player-controls-locked" : "player-controls-bottom"}>
             <div className="player-transport-row">
               <div className="player-transport-group">
                 <button className="player-icon-btn" onClick={() => seekRelative(-10)} aria-label="Replay 10 seconds">
@@ -823,6 +1195,7 @@ export default function PlayerScreen() {
                   onClick={() => setActiveMenu(activeMenu === "audio" ? null : "audio")}
                   disabled={!trackMap || trackMap.audioOptions.length <= 1}
                   aria-label="Audio track"
+                  data-menu-toggle
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                     <path d="M9 18V5l12-2v13" />
@@ -834,10 +1207,23 @@ export default function PlayerScreen() {
                   className={activeMenu === "subtitles" ? "player-icon-btn active" : "player-icon-btn"}
                   onClick={() => setActiveMenu(activeMenu === "subtitles" ? null : "subtitles")}
                   aria-label="Subtitles"
+                  data-menu-toggle
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                     <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
                     <path d="M7 14.5h3M7 10.5h10M13.5 14.5h3.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button
+                  className={activeMenu === "info" ? "player-icon-btn active" : "player-icon-btn"}
+                  onClick={() => setActiveMenu(activeMenu === "info" ? null : "info")}
+                  disabled={!mediaSource}
+                  aria-label="Playback info"
+                  data-menu-toggle
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                   </svg>
                 </button>
                 <button
@@ -859,17 +1245,52 @@ export default function PlayerScreen() {
             </div>
 
             <div className="player-scrub-row">
-              <span className="player-time">{formatClock(timePos)}</span>
-              <div className="player-seek-wrap">
+              <span className="player-time">{formatClock(scrubValue ?? timePos)}</span>
+              <div
+                className="player-seek-wrap"
+                onPointerMove={(e) => {
+                  if (duration <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+                  setHoverSeconds(fraction * duration);
+                }}
+                onPointerLeave={() => setHoverSeconds(null)}
+              >
+                {hoverSeconds != null && duration > 0 && (
+                  <div
+                    className="player-seek-hover-time"
+                    style={{ left: `${(hoverSeconds / duration) * 100}%` }}
+                  >
+                    {formatClock(hoverSeconds)}
+                  </div>
+                )}
                 <input
                   type="range"
                   min={0}
                   max={duration || 0}
-                  value={timePos}
-                  onChange={(e) => command("seek", [Number(e.currentTarget.value), "absolute"]).catch(() => {})}
+                  value={scrubValue ?? timePos}
+                  // Fires continuously while dragging — only move the thumb
+                  // and the displayed time locally here. The actual mpv
+                  // seek is deferred to pointer-up/commit below so dragging
+                  // issues one seek, not dozens.
+                  onInput={(e) => setScrubValue(Number(e.currentTarget.value))}
+                  onChange={(e) => setScrubValue(Number(e.currentTarget.value))}
+                  onPointerUp={(e) => {
+                    const target = Number(e.currentTarget.value);
+                    setScrubValue(null);
+                    command("seek", [target, "absolute"]).catch(() => {});
+                  }}
+                  onKeyUp={(e) => {
+                    // Arrow-key/Home/End adjustments don't fire pointerup —
+                    // commit on key release instead.
+                    if (scrubValue == null) return;
+                    const target = Number(e.currentTarget.value);
+                    setScrubValue(null);
+                    command("seek", [target, "absolute"]).catch(() => {});
+                  }}
                   className="player-seek-bar"
                   aria-label="Seek"
-                  style={{ "--fill": `${duration > 0 ? (timePos / duration) * 100 : 0}%` } as CSSProperties}
+                  style={{ "--fill": `${duration > 0 ? ((scrubValue ?? timePos) / duration) * 100 : 0}%` } as CSSProperties}
                 />
                 {/* Chapter tick marks, overlaid on top of the native range
                     input — a plain range can't draw marks on its own track,
@@ -891,6 +1312,16 @@ export default function PlayerScreen() {
               <span className="player-time player-time-end">{formatClock(duration)}</span>
             </div>
           </div>
+
+          {/* Shown whenever playback is inside a server-detected Intro/Outro
+              segment. Lives inside .player-controls so it fades with the
+              rest of the bar on mouse-idle auto-hide rather than staying
+              pinned on screen. */}
+          {activeSegment && (
+            <button className="player-skip-segment-btn" onClick={skipActiveSegment}>
+              {skipLabelFor(activeSegment.Type)}
+            </button>
+          )}
         </div>
       )}
     </div>

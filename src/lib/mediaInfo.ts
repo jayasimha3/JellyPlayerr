@@ -69,14 +69,14 @@ const CODEC_LABELS: Record<string, string> = {
   dvbsub: "DVB",
 };
 
-function codecLabel(codec: string | null | undefined): string | undefined {
+export function codecLabel(codec: string | null | undefined): string | undefined {
   if (!codec) return undefined;
   const key = codec.toLowerCase();
   return CODEC_LABELS[key] ?? codec.toUpperCase();
 }
 
 /** Height-based quality bucket, same thresholds Jellyfin's web client uses for its quality badge. */
-function qualityBadge(width: number | null | undefined, height: number | null | undefined): string | undefined {
+export function qualityBadge(width: number | null | undefined, height: number | null | undefined): string | undefined {
   if (!height && !width) return undefined;
   const h = height ?? 0;
   const w = width ?? 0;
@@ -87,7 +87,7 @@ function qualityBadge(width: number | null | undefined, height: number | null | 
   return undefined;
 }
 
-function dynamicRangeLabel(stream: MediaStream): string | undefined {
+export function dynamicRangeLabel(stream: MediaStream): string | undefined {
   switch (stream.VideoRangeType) {
     case VideoRangeType.Dovi:
     case VideoRangeType.DoviWithHdr10:
@@ -113,13 +113,13 @@ function dynamicRangeLabel(stream: MediaStream): string | undefined {
   }
 }
 
-function bitrateLabel(bitsPerSecond: number | null | undefined): string | undefined {
+export function bitrateLabel(bitsPerSecond: number | null | undefined): string | undefined {
   if (!bitsPerSecond || bitsPerSecond <= 0) return undefined;
   const mbps = bitsPerSecond / 1_000_000;
   return `${mbps >= 10 ? mbps.toFixed(0) : mbps.toFixed(1)} Mbps`;
 }
 
-function fileSizeLabel(bytes: number | null | undefined): string | undefined {
+export function fileSizeLabel(bytes: number | null | undefined): string | undefined {
   if (!bytes || bytes <= 0) return undefined;
   const gb = bytes / 1_000_000_000;
   if (gb >= 1) return `${gb.toFixed(1)} GB`;

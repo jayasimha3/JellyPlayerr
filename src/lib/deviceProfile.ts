@@ -25,7 +25,15 @@ const DIRECT_PLAY_CONTAINERS = [
   "mov",
   "avi",
   "ts",
+  // Jellyfin reports some .ts files under ffprobe's own name instead.
+  "mpegts",
   "m2ts",
+  "mpeg",
+  "mpg",
+  "vob",
+  "mk3d",
+  "wtv",
+  "dvr-ms",
   "wmv",
   "asf",
   "flv",
@@ -59,8 +67,21 @@ const AUDIO_CODECS = [
   "mp2",
   "opus",
   "vorbis",
+  "mlp",
   "pcm_s16le",
   "pcm_s24le",
+  "pcm_s32le",
+  "pcm_f32le",
+  "pcm_s16be",
+  "pcm_s24be",
+  // Blu-ray (.m2ts) and DVD (.vob) LPCM — common on disc rips, and missing
+  // either one would force an audio transcode of an otherwise lossless track.
+  "pcm_bluray",
+  "pcm_dvd",
+  // The wmv/asf containers above are useless for direct play without these.
+  "wmav2",
+  "wmapro",
+  "wmalossless",
 ].join(",");
 
 // Subtitle formats mpv/libass render natively — both text-based (via
@@ -82,7 +103,16 @@ const EMBEDDED_SUBTITLE_FORMATS = [
   "pgssub",
   "dvdsub",
   "dvbsub",
+  // ffprobe's own name for DVB subtitles — listed alongside "dvbsub" since
+  // which one Jellyfin reports isn't consistent.
+  "dvb_subtitle",
   "ttml",
+  // MP4/M4V's native text subtitles — without this, selecting one (or it
+  // being the default) makes Jellyfin burn it in via a full transcode.
+  "mov_text",
+  "microdvd",
+  "sub",
+  "smi",
 ];
 
 function buildSubtitleProfiles(): SubtitleProfile[] {
@@ -122,8 +152,11 @@ export function buildMpvDeviceProfile(): DeviceProfile {
 
   return {
     Name: "JellyPlayerr (libmpv)",
-    MaxStreamingBitrate: 120_000_000,
-    MaxStaticBitrate: 120_000_000,
+    // Effectively unlimited: Jellyfin refuses direct play for any file whose
+    // overall bitrate exceeds these, and high-bitrate 4K remuxes can top
+    // 120 Mbps. mpv has no reason to ask the server to cap anything.
+    MaxStreamingBitrate: 1_000_000_000,
+    MaxStaticBitrate: 1_000_000_000,
     MusicStreamingTranscodingBitrate: 320_000,
     DirectPlayProfiles: directPlayProfiles,
     TranscodingProfiles: [

@@ -65,6 +65,24 @@ export async function resolvePlayback(
   return { streamUrl, mediaSource, playSessionId, playMethod };
 }
 
+/**
+ * Resolves a subtitle MediaStream's DeliveryUrl (External delivery only)
+ * into an absolute, authenticated URL mpv's sub-add can actually fetch.
+ * Jellyfin returns DeliveryUrl as a server-relative path with no auth —
+ * every other media URL this app builds (video stream, images) attaches
+ * api_key itself; this one needs the same treatment, since mpv's HTTP
+ * demuxer has no browser session/cookies to fall back on and otherwise
+ * fails the request outright (no base to resolve a relative path against).
+ */
+export function buildExternalSubtitleUrl(api: Api, deliveryUrl: string): string {
+  const absolute = api.getUri(deliveryUrl);
+  const url = new URL(absolute);
+  if (!url.searchParams.has("api_key")) {
+    url.searchParams.set("api_key", api.accessToken);
+  }
+  return url.toString();
+}
+
 /** Builds the absolute URL to actually stream from, given a resolved media source. */
 function buildStreamUrl(
   api: Api,

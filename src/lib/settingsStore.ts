@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Mirrors settings::AssOverrideMode — same lowercase values mpv's own sub-ass-override property expects. */
-export type AssOverrideMode = "no" | "yes" | "force" | "scale";
+export type AssOverrideMode = "no" | "yes" | "force" | "scale" | "strip";
 
 export interface SubtitleAppearance {
   ass_override: AssOverrideMode;
@@ -40,6 +40,8 @@ export interface AppSettings {
   preferred_subtitle_language: string | null;
   subtitles_default_off: boolean;
   subtitle_appearance: SubtitleAppearance;
+  /** Show a "Skip Intro"/"Skip Credits" button during a server-detected media segment. */
+  skip_intro_outro: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   preferred_subtitle_language: null,
   subtitles_default_off: false,
   subtitle_appearance: DEFAULT_SUBTITLE_APPEARANCE,
+  skip_intro_outro: true,
 };
 
 /** Common system/bundled fonts likely to render acceptably via mpv's libass fallback. Free text is also allowed. */
@@ -84,7 +87,12 @@ function toMpvColor(hex: string): string {
  * embedded font/size/color/position exactly as authored (the other fields
  * here still apply to plain-text subtitle formats like SRT, which have no
  * styling of their own); "force" makes mpv render even an ASS track using
- * these fields instead of its own style tags.
+ * these fields instead of its own style tags, though the track's own ASS
+ * positioning tags are still active underneath and can conflict with
+ * sub-pos (can push the subtitle off-screen); "strip" avoids that by
+ * discarding the ASS track's tags/styling entirely first, so it renders
+ * as plain text same as SRT — the most reliable way to force styling
+ * onto a broken or unreadable ASS track.
  *
  * sub-ass-force-style's ScaledBorderAndShadow is independent of that
  * switch: it applies even when ass_override is "no"/"scale" (i.e. the ASS

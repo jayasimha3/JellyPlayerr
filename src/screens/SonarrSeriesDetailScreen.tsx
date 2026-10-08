@@ -289,6 +289,35 @@ export default function SonarrSeriesDetailScreen() {
     setSeasons(data);
   }
 
+  /**
+   * Grabbing a release just tells Sonarr to send it to the download client —
+   * the `/queue` record (what flips an episode row off "Missing") only shows
+   * up once Sonarr's finished adding it, and how long that takes varies with
+   * the download client/indexer, so a single fixed delay before reloading
+   * either fires too early (still "Missing") or makes every grab feel slow.
+   * Instead, poll `getSeriesSeasons` every couple seconds until the episode
+   * actually has a queue entry (or a file), up to ~30s, then give up —
+   * leaving the episode on "Missing" rather than spinning forever if Sonarr
+   * rejected the grab without surfacing an error here.
+   */
+  async function reloadSeasonsAfterGrab(baseUrl: string, apiKey: string, s: SonarrSeries, episodeId: number) {
+    const maxAttempts = 15;
+    const intervalMs = 2000;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      let data: SonarrSeasonGroup[];
+      try {
+        data = await getSeriesSeasons(baseUrl, apiKey, s);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+      setSeasons(data);
+      const episode = data.flatMap((group) => group.episodes).find((ep) => ep.id === episodeId);
+      if (episode && (episode.queueItem || episode.hasFile)) return;
+    }
+  }
+
   useEffect(() => {
     if (!connection || !id) return;
     let cancelled = false;
@@ -527,6 +556,9 @@ export default function SonarrSeriesDetailScreen() {
           episodeId={interactiveSearchEpisode.id}
           episodeTitle={`S${interactiveSearchEpisode.seasonNumber}E${interactiveSearchEpisode.episodeNumber} · ${interactiveSearchEpisode.title}`}
           onClose={() => setInteractiveSearchEpisode(null)}
+          onGrabbed={() =>
+            reloadSeasonsAfterGrab(connection.baseUrl, connection.apiKey, series, interactiveSearchEpisode.id)
+          }
         />
       )}
 

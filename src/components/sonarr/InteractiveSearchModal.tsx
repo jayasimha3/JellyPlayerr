@@ -82,6 +82,14 @@ interface InteractiveSearchModalProps {
   episodeId: number;
   episodeTitle: string;
   onClose: () => void;
+  /**
+   * Fired right before `onClose` after a successful grab (not on a plain
+   * dismiss) so the series detail screen can refresh its queue — otherwise
+   * the episode row keeps showing "Missing" until the screen is revisited,
+   * since grabbing only adds a Sonarr queue record, it doesn't change
+   * anything `getSeriesSeasons` already fetched before the modal opened.
+   */
+  onGrabbed?: () => void;
 }
 
 /**
@@ -122,6 +130,7 @@ export default function InteractiveSearchModal({
   episodeId,
   episodeTitle,
   onClose,
+  onGrabbed,
 }: InteractiveSearchModalProps) {
   const [releases, setReleases] = useState<SonarrRelease[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -156,6 +165,7 @@ export default function InteractiveSearchModal({
     });
     try {
       await grabRelease(baseUrl, apiKey, release);
+      onGrabbed?.();
       onClose();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

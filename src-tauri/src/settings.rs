@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     /// ISO 639-2/B language code (e.g. "eng"), used to auto-pick an audio
     /// track when a title has more than one and the server's own default
@@ -22,6 +22,33 @@ pub struct Settings {
     pub subtitles_default_off: bool,
     #[serde(default)]
     pub subtitle_appearance: SubtitleAppearance,
+    /// If true, show a "Skip Intro"/"Skip Credits" button during a
+    /// server-detected Intro/Outro media segment (Jellyfin's built-in Media
+    /// Segments feature — see lib/mediaSegments.ts). Defaults on; has no
+    /// effect at all when the server has no segment provider installed.
+    #[serde(default = "default_skip_intro_outro")]
+    pub skip_intro_outro: bool,
+}
+
+fn default_skip_intro_outro() -> bool {
+    true
+}
+
+// Not #[derive(Default)] — that would give skip_intro_outro: false, which
+// contradicts its own serde field default (true) used when loading a
+// settings.json saved before this field existed. get_settings() falls back
+// to this same Default::default() when no file exists at all yet, so both
+// paths need to agree.
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            preferred_audio_language: None,
+            preferred_subtitle_language: None,
+            subtitles_default_off: false,
+            subtitle_appearance: SubtitleAppearance::default(),
+            skip_intro_outro: default_skip_intro_outro(),
+        }
+    }
 }
 
 /// User overrides for how mpv renders subtitles, mapped directly onto mpv's
@@ -34,7 +61,13 @@ pub struct SubtitleAppearance {
     /// Maps to mpv's `sub-ass-override`. "no" leaves styled (ASS/SSA)
     /// subtitles exactly as authored; "force" overrides even an ASS
     /// track's own font/size/color/position with the fields below
-    /// (mpv still renders the ASS track, just ignoring its style tags).
+    /// (mpv still renders the ASS track, just ignoring its style tags —
+    /// its own positioning tags can still fight the forced sub-pos,
+    /// which is why a track can end up rendered off-screen under "force");
+    /// "strip" discards the ASS track's tags and styling outright and
+    /// renders it as plain text, same as a plain SRT track — the most
+    /// reliable way to force styling onto a broken/unreadable ASS track
+    /// since there's no ASS positioning left to conflict with sub-pos.
     #[serde(default = "default_ass_override")]
     pub ass_override: AssOverrideMode,
     /// mpv `sub-font`. `None` leaves mpv's own default font.
@@ -88,6 +121,7 @@ pub enum AssOverrideMode {
     Yes,
     Force,
     Scale,
+    Strip,
 }
 
 fn default_ass_override() -> AssOverrideMode {

@@ -53,6 +53,38 @@ body.player-fullscreen .player-stage {
   background: transparent;
 }
 
+/* Top-right volume/mute indicator — flashed briefly by the volume/mute
+   keyboard shortcuts (see flashVolumeIndicator in PlayerScreen.tsx).
+   Deliberately outside .player-controls in the DOM (a sibling, not a
+   child) so its visibility is independent of the transport bar's own
+   auto-hide-on-idle opacity — the whole point is to give feedback even
+   when that bar isn't showing. pointer-events:none since it's purely
+   informational and should never intercept a click meant for the video
+   underneath it. */
+.player-volume-indicator {
+  position: absolute;
+  top: 26px;
+  right: 28px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 8px;
+  color: #f3ede6;
+  pointer-events: none;
+  animation: player-fade-in 150ms ease both;
+}
+
+.player-volume-indicator-value {
+  font-family: Inter, "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+}
+
 /* Error message (playback failed) — the only boxed overlay left. */
 .player-overlay-message {
   position: relative;
@@ -175,14 +207,41 @@ body.player-fullscreen .player-stage {
   background: transparent;
 }
 
+/* Transport controls (skip/play/pause/mute/tracks/fullscreen) sit lower in
+   the frame and read a touch small at the base .player-icon-btn size — bump
+   just this row up a notch. The back button (.player-controls-top,
+   .player-loading) deliberately keeps the smaller base size, so this is
+   scoped to .player-controls-bottom rather than changing .player-icon-btn
+   itself. svg sizing is overridden here too since each icon sets its own
+   width/height inline. */
+.player-controls-bottom .player-icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.player-controls-bottom .player-icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* ---- Top bar: back button + quiet title block ---- */
 
+/* Full-width scrim spanning from the very top edge, same shape as
+   .player-controls-bottom's gradient — gives the title text a reliable
+   dark backing instead of relying on text-shadow, which read as a visible
+   box around the text (the shadow was getting clipped at the ellipsis
+   truncation's overflow:hidden boundary, cutting off in a hard straight
+   line right next to the glyphs rather than fading past them). A solid
+   gradient backing doesn't have that problem since it isn't clipped by
+   the text elements themselves. */
 .player-controls-top {
   pointer-events: none;
   position: absolute;
-  top: 26px;
-  left: 28px;
-  right: 28px;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 26px 28px 40px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.68), transparent);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -207,21 +266,14 @@ body.player-fullscreen .player-stage {
 .player-title-series {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(156, 148, 138, 0.95);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  color: #fff;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .player-title-series .player-title-tag {
-  /* Was a dark warm brown (rgba(107, 98, 89, ...), close to the app's
-     --color-text-faint) — too close to the inherited dark text-shadow's own
-     color to get any contrast benefit from it, so the shadow just read as a
-     muddy smudge. Lightened to a mid-tone tan so the same dark halo
-     everything else in the title block uses actually has something to
-     contrast against; still clearly the quietest of the three lines. */
-  color: rgba(197, 183, 163, 0.85);
+  color: #fff;
 }
 
 .player-title {
@@ -230,7 +282,6 @@ body.player-fullscreen .player-stage {
   font-weight: 600;
   letter-spacing: -0.005em;
   color: #f3ede6;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -258,6 +309,21 @@ body.player-fullscreen .player-stage {
   justify-content: space-between;
 }
 
+/* While a track menu (audio/subtitles) is open, the rest of the transport —
+   scrubber, skip/play buttons, volume, fullscreen — is locked out: a click
+   meant to dismiss the menu by clicking off it shouldn't also land on and
+   activate whatever control happens to be underneath. The two buttons that
+   open/close the menus themselves (data-menu-toggle) opt back in so they
+   keep working normally. */
+.player-controls-locked .player-transport-row,
+.player-controls-locked .player-scrub-row {
+  pointer-events: none;
+}
+
+.player-controls-locked [data-menu-toggle] {
+  pointer-events: auto;
+}
+
 .player-transport-group {
   display: flex;
   align-items: center;
@@ -266,7 +332,7 @@ body.player-fullscreen .player-stage {
 
 .player-volume-divider {
   width: 1px;
-  height: 20px;
+  height: 22px;
   background: #2b2521;
   margin: 0 6px;
   flex-shrink: 0;
@@ -279,19 +345,11 @@ body.player-fullscreen .player-stage {
   gap: 12px;
 }
 
-/* .player-time, .player-ends-at and .player-title-series/.player-title all
-   use a muted/warm color tuned against this app's own dark surfaces, which
-   can wash out against a bright or busy video frame underneath — a plain
-   lighter color would fix that but flatten the deliberate muted/bright
-   hierarchy between them. A soft dark text-shadow keeps that hierarchy
-   (same hue, same relative weight) while guaranteeing contrast against any
-   video content, the standard approach for text overlaid on video. */
 .player-time {
-  font-size: 11.5px;
-  color: #9c948a;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  font-size: 12.5px;
+  color: #fff;
   white-space: nowrap;
-  min-width: 36px;
+  min-width: 38px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -305,9 +363,8 @@ body.player-fullscreen .player-stage {
    timecodes rather than a loud label, since it's a secondary convenience
    not a primary control. */
 .player-ends-at {
-  font-size: 11.5px;
-  color: #9c948a;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  font-size: 12.5px;
+  color: #fff;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   margin-left: 10px;
@@ -335,7 +392,7 @@ input[type="range"].player-volume-bar {
 
 input[type="range"].player-seek-bar {
   flex: 1;
-  height: 11px;
+  height: 13px;
   /* Sits above the chapter-mark ticks in .player-seek-wrap, same stacking
      context, so the thumb and the draggable track remain on top and the
      marks read as sitting "on" the track rather than covering it. */
@@ -357,13 +414,13 @@ input[type="range"].player-seek-bar {
 }
 
 input[type="range"].player-volume-bar {
-  width: 64px;
-  height: 11px;
+  width: 72px;
+  height: 13px;
   flex-shrink: 0;
 }
 
 input[type="range"].player-seek-bar::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: linear-gradient(
     to right,
@@ -373,7 +430,7 @@ input[type="range"].player-seek-bar::-webkit-slider-runnable-track {
 }
 
 input[type="range"].player-volume-bar::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: linear-gradient(
     to right,
@@ -385,42 +442,42 @@ input[type="range"].player-volume-bar::-webkit-slider-runnable-track {
 input[type="range"].player-seek-bar::-webkit-slider-thumb,
 input[type="range"].player-volume-bar::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 10px;
-  height: 10px;
-  margin-top: -3.5px;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
   border-radius: 50%;
   background: #f3ede6;
   cursor: pointer;
 }
 
 input[type="range"].player-seek-bar::-moz-range-track {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
 }
 
 input[type="range"].player-seek-bar::-moz-range-progress {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: #d7a765;
 }
 
 input[type="range"].player-volume-bar::-moz-range-track {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
 }
 
 input[type="range"].player-volume-bar::-moz-range-progress {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: #f3ede6;
 }
 
 input[type="range"].player-seek-bar::-moz-range-thumb,
 input[type="range"].player-volume-bar::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border: none;
   border-radius: 50%;
   background: #f3ede6;
@@ -441,12 +498,64 @@ input[type="range"].player-volume-bar::-moz-range-thumb {
   position: absolute;
   top: 50%;
   width: 1.5px;
-  height: 6px;
-  margin-top: -3px;
+  height: 7px;
+  margin-top: -3.5px;
   border-radius: 1px;
   background: rgba(243, 237, 230, 0.45);
   pointer-events: none;
   z-index: 0;
+}
+
+/* Hover-time tooltip — shows the time under the pointer while hovering
+   (not dragging) the scrubber. Positioned by percentage (left, set inline
+   from React) within .player-seek-wrap, same scheme as .player-chapter-mark.
+   pointer-events:none so it can never itself become the hover target and
+   flicker the position calculation. translateX(-50%) centers it on the
+   pointer rather than anchoring its left edge there. */
+.player-seek-hover-time {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 9px;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(20, 18, 16, 0.9);
+  color: #f3ede6;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* ---- Skip Intro/Credits button — bottom-right above the scrubber.
+   Nested inside .player-controls so it fades with the rest of the bar on
+   mouse-idle auto-hide, rather than staying pinned on screen. Same quiet,
+   borderless transparent-at-rest language as .player-icon-btn rather than a
+   loud bordered pill — just wider, to fit a text label instead of an icon. */
+.player-skip-segment-btn {
+  position: absolute;
+  z-index: 1;
+  right: 28px;
+  bottom: 96px;
+  pointer-events: auto;
+  background: rgba(0, 0, 0, 0.3);
+  border: none;
+  color: #f3ede6;
+  font-family: Inter, "Segoe UI", sans-serif;
+  font-size: 14.5px;
+  font-weight: 600;
+  padding: 11px 19px;
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+  animation: player-fade-in 200ms ease both;
+}
+
+.player-skip-segment-btn:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.45);
 }
 
 /* ---- Audio/subtitle track flyout — editorial surface treatment ---- */
@@ -513,4 +622,56 @@ input[type="range"].player-volume-bar::-moz-range-thumb {
   background: rgba(215, 167, 101, 0.14);
   color: #d7a765;
   font-weight: 600;
+}
+
+/* ---- Playback info panel (gear button) — same flyout surface, read-only rows ---- */
+
+.player-menu-info {
+  gap: 0;
+}
+
+.player-info-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-info-method {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d7a765;
+  background: rgba(215, 167, 101, 0.14);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.player-info-method.transcoding {
+  color: #e8836b;
+  background: rgba(232, 131, 107, 0.14);
+}
+
+.player-info-rows {
+  padding: 2px 8px 4px;
+}
+
+.player-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.player-info-label {
+  color: rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+}
+
+.player-info-value {
+  color: #fff;
+  text-align: right;
+  overflow-wrap: anywhere;
 }

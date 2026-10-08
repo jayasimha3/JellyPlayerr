@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
+import QueueStatusBadge from "../components/arr/QueueStatusBadge";
 import Button from "../components/ui/Button";
 import { useRadarrConnection } from "../lib/useRadarrConnection";
 import {
@@ -58,7 +59,9 @@ function QueueTable({
                 <p className="mt-0.5 text-xs text-text-faint">{formatSize(item.sizeleft)} left of {formatSize(item.size)}</p>
               </td>
               <td className="whitespace-nowrap py-2.5 pr-3 text-text-muted">{item.timeleft ?? "—"}</td>
-              <td className="whitespace-nowrap py-2.5 pr-3 text-text-muted">{item.trackedDownloadStatus ?? item.status}</td>
+              <td className="whitespace-nowrap py-2.5 pr-3">
+                <QueueStatusBadge status={item.trackedDownloadStatus ?? item.status} statusMessages={item.statusMessages} />
+              </td>
               <td className="py-2.5 pr-1 text-right">
                 <Button
                   variant="danger"

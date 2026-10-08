@@ -165,6 +165,32 @@ function SectionHeader({ title }: { title: string }) {
   return <h1 className="font-serif text-2xl font-medium tracking-tight text-text">{title}</h1>;
 }
 
+/**
+ * Small "(i)" trigger that reveals a popover of explanatory text on hover
+ * or keyboard focus. Used next to controls whose options are named after
+ * the underlying technical values (e.g. mpv property values) rather than
+ * plain-language labels, so the meaning still needs to live somewhere.
+ */
+function InfoTooltip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-label={label}
+        className="flex h-4 w-4 items-center justify-center rounded-full border border-text-faint/50 text-[10px] leading-none text-text-faint transition-colors hover:border-accent hover:text-accent focus-visible:border-accent focus-visible:text-accent"
+      >
+        i
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-lg border border-border bg-surface-raised p-3 text-xs leading-relaxed text-text-muted opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
 const selectClass =
   "rounded-lg border border-border bg-surface px-3 py-2 text-text outline-none transition-colors focus:border-accent";
 
@@ -425,6 +451,21 @@ function PlaybackSection() {
               Always start playback with subtitles off
             </label>
 
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={settings.skip_intro_outro}
+                  onChange={(e) => persist({ ...settings, skip_intro_outro: e.currentTarget.checked })}
+                />
+                Show a "Skip Intro" / "Skip Credits" button when one is detected
+              </label>
+              <p className="text-xs text-text-faint">
+                Relies on your Jellyfin server detecting intros/credits (Media Segments) — has no
+                effect if your server doesn't have a segment provider installed.
+              </p>
+            </div>
+
             <p className="text-xs text-text-faint" aria-live="polite">
               {saveState === "saving" && "Saving…"}
               {saveState === "saved" && "Saved."}
@@ -567,9 +608,8 @@ function SubtitlePreview({ appearance }: { appearance: SubtitleAppearance }) {
       </div>
       {showsOwnAssStyling && (
         <p className="text-xs text-text-faint">
-          With “{ass === "no" ? "Respect the subtitle's own styling" : "Respect styling, but apply my font size/scale"}”
-          selected, styled (ASS/SSA) tracks won't actually look like this — only plain-text formats (SRT, etc.) do.
-          Choose an override mode above to preview styled tracks too.
+          With “{ass}” selected, styled (ASS/SSA) tracks won't actually look like this — only plain-text formats
+          (SRT, etc.) do. Choose an override mode above (yes/force/strip) to preview styled tracks too.
         </p>
       )}
     </div>
@@ -649,23 +689,54 @@ function SubtitleAppearanceSection() {
 
         <div className="flex flex-col gap-5 rounded-xl border border-border bg-surface p-5">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="ass-override" className="text-sm font-medium text-text-muted">
-              Styled (ASS/SSA) subtitle handling
-            </label>
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="ass-override" className="text-sm font-medium text-text-muted">
+                Styled (ASS/SSA) subtitle handling
+              </label>
+              <InfoTooltip label="What these options mean">
+                <dl className="flex flex-col gap-2">
+                  <div>
+                    <dt className="font-semibold text-text">no (default)</dt>
+                    <dd>Respect the subtitle's own styling exactly as authored.</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-text">scale</dt>
+                    <dd>Respect styling, but apply the font size/scale set below.</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-text">yes</dt>
+                    <dd>Override font, size, and color below — but keep the subtitle's own on-screen positioning.</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-text">force</dt>
+                    <dd>
+                      Override everything below, including position. Most aggressive while still using the ASS
+                      renderer — the track's own positioning tags are still active underneath, so this can
+                      occasionally push a subtitle off-screen instead of just restyling it.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-text">strip</dt>
+                    <dd>
+                      Discard the subtitle's ASS tags and styling entirely and render it as plain text. The most
+                      reliable way to force styling onto a broken or unreadable track, since there's no ASS
+                      positioning left to conflict with it.
+                    </dd>
+                  </div>
+                </dl>
+              </InfoTooltip>
+            </div>
             <select
               id="ass-override"
               value={appearance.ass_override}
               onChange={(e) => persistAppearance({ ass_override: e.currentTarget.value as AssOverrideMode })}
               className={selectClass}
             >
-              <option value="no">Respect the subtitle's own styling (default)</option>
-              <option value="scale">Respect styling, but apply my font size/scale below</option>
-              <option value="yes">
-                Override font, size, and color below — but keep the subtitle's own on-screen positioning
-              </option>
-              <option value="force">
-                Override everything below, including position — most aggressive, best for broken/unreadable subtitles
-              </option>
+              <option value="no">no (default) — respect the subtitle's own styling</option>
+              <option value="scale">scale — respect styling, apply my font size/scale</option>
+              <option value="yes">yes — override font/size/color, keep positioning</option>
+              <option value="force">force — override everything, including position</option>
+              <option value="strip">strip — discard ASS styling, render as plain text</option>
             </select>
           </div>
 
