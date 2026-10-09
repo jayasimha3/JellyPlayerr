@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Button from "../ui/Button";
+import OverlayScrollbar from "../ui/OverlayScrollbar";
 import {
   createTag,
   getQualityProfiles,
@@ -148,9 +149,10 @@ export default function EditMovieModal({ baseUrl, apiKey, movie, onClose, onSave
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
-      <div
+      <OverlayScrollbar
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[32rem] flex-col gap-5 overflow-auto rounded-xl border border-border bg-bg p-6 shadow-2xl"
+        wrapperClassName="max-h-[85vh] w-[32rem]"
+        className="max-h-[85vh] flex flex-col gap-5 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -306,7 +308,7 @@ export default function EditMovieModal({ baseUrl, apiKey, movie, onClose, onSave
             </div>
           </div>
         )}
-      </div>
+      </OverlayScrollbar>
     </div>
   );
 }

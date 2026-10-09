@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Button from "../ui/Button";
+import OverlayScrollbar from "../ui/OverlayScrollbar";
 import {
   getRadarrServiceDetail,
   getRadarrServices,
@@ -218,9 +219,10 @@ export default function SeerrRequestModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
-      <div
+      <OverlayScrollbar
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[32rem] flex-col gap-5 overflow-auto rounded-xl border border-border bg-bg p-6 shadow-2xl"
+        wrapperClassName="max-h-[85vh] w-[32rem]"
+        className="max-h-[85vh] flex flex-col gap-5 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -250,7 +252,10 @@ export default function SeerrRequestModal({
             {isTv && seasons && seasons.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium text-text-muted">Seasons</span>
-                <div className="flex max-h-56 flex-col overflow-y-auto rounded-lg border border-border">
+                <OverlayScrollbar
+                  wrapperClassName="max-h-56 w-full rounded-lg border border-border"
+                  className="max-h-56 flex flex-col"
+                >
                   <label className="flex items-center gap-2 border-b border-border bg-white/[0.02] px-2.5 py-2 text-sm font-medium text-text hover:bg-white/5">
                     <input
                       type="checkbox"
@@ -293,7 +298,7 @@ export default function SeerrRequestModal({
                         );
                       })}
                   </div>
-                </div>
+                </OverlayScrollbar>
               </div>
             )}
 
@@ -371,7 +376,7 @@ export default function SeerrRequestModal({
             </div>
           </div>
         )}
-      </div>
+      </OverlayScrollbar>
     </div>
   );
 }

@@ -23,6 +23,8 @@ import {
   secondsToTicks,
   ticksToSeconds,
   buildExternalSubtitleUrl,
+  QUALITY_OPTIONS,
+  PLAYBACK_SPEED_OPTIONS,
   type MediaSourceInfo,
   PlayMethod,
 } from "../lib/playback";
@@ -43,6 +45,7 @@ import {
   type MediaSegmentDto,
 } from "../lib/mediaSegments";
 import { buildStreamInfo } from "../lib/streamInfo";
+import { setPlaybackProgress, clearPlaybackProgress } from "../lib/taskbar";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
@@ -166,6 +169,14 @@ export default function PlayerScreen() {
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
   const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | "info" | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  // Mirrors playbackSpeed for the init effect, which sets it as an mpv
+  // initialOption (so it survives a quality/track reload) without wanting
+  // the effect to re-run on every speed change the way a dependency would.
+  const playbackSpeedRef = useRef(1);
+  // Index into QUALITY_OPTIONS — persists across a quality-triggered reload
+  // via pendingStreamSelectionRef.maxStreamingBitrate.
+  const [qualityIndex, setQualityIndex] = useState(0);
   // mpv's hwdec-current, read each time the playback info panel opens —
   // mpv can fall back from hardware to software decoding mid-file, so a
   // value read once at load could go stale.
@@ -216,11 +227,26 @@ export default function PlayerScreen() {
   // cleanup without retriggering their effects on every tick. Also used to
   // resume at the same spot across an in-place-impossible track switch reload.
   const latestPositionRef = useRef(0);
+  // Mirrors `duration` state for the time-pos mpv observer below, whose
+  // callback is registered once per item load (see that effect's
+  // deliberately-narrow dependency array) and so closes over `duration` at
+  // its stale initial value (0) for the observer's whole lifetime — reading
+  // this ref instead gets the current value on every tick, the same fix
+  // `latestPositionRef` applies to position.
+  const durationRef = useRef(0);
+  // Throttles native taskbar progress-bar updates (set_playback_progress) to
+  // roughly once a second — time-pos fires far more often than the taskbar
+  // strip needs to visibly move.
+  const lastTaskbarProgressUpdateRef = useRef(0);
   // Bumped to force the init effect to re-run for a reload (new audio/
   // subtitle selection that needs a fresh PlaybackInfo), as opposed to a
   // plain re-render — itemId alone doesn't change on a track switch.
   const [reloadToken, setReloadToken] = useState(0);
-  const pendingStreamSelectionRef = useRef<{ audioStreamIndex?: number; subtitleStreamIndex?: number }>({});
+  const pendingStreamSelectionRef = useRef<{
+    audioStreamIndex?: number;
+    subtitleStreamIndex?: number;
+    maxStreamingBitrate?: number;
+  }>({});
   // Loaded once up front (not per-item) — see the init effect, which awaits
   // this before resolving track defaults so a slow settings read can't race
   // the very first load.
@@ -274,6 +300,7 @@ export default function PlayerScreen() {
           startTimeTicks: resumeTicks,
           audioStreamIndex: pending.audioStreamIndex,
           subtitleStreamIndex: pending.subtitleStreamIndex,
+          maxStreamingBitrate: pending.maxStreamingBitrate,
         });
         if (cancelled) return;
         setMediaSource(resolved.mediaSource);
@@ -320,6 +347,7 @@ export default function PlayerScreen() {
             hwdec: "auto-safe",
             "keep-open": "yes",
             "force-window": "yes",
+            speed: playbackSpeedRef.current,
             ...buildSubtitleMpvOptions(settings.subtitle_appearance),
           },
           observedProperties: OBSERVED,
@@ -422,7 +450,10 @@ export default function PlayerScreen() {
         getProperty("mute", "flag").catch(() => null),
       ]);
       if (initialPause != null) setPaused(initialPause);
-      if (initialDuration != null) setDuration(initialDuration);
+      if (initialDuration != null) {
+        setDuration(initialDuration);
+        durationRef.current = initialDuration;
+      }
       if (initialVolume != null) setVolume(initialVolume);
       if (initialMute != null) setMuted(initialMute);
 
@@ -438,6 +469,13 @@ export default function PlayerScreen() {
             // Backstop for the events below, so the loading message can't
             // get stuck if neither fires for some stream type.
             setVideoStarted(true);
+            // Taskbar progress strip, throttled to ~1/sec — time-pos fires
+            // far more often than that.
+            const now = Date.now();
+            if (now - lastTaskbarProgressUpdateRef.current >= 1000 && durationRef.current > 0) {
+              lastTaskbarProgressUpdateRef.current = now;
+              setPlaybackProgress((pos / durationRef.current) * 100);
+            }
             const segment = findActiveSegment(segments, pos);
             const isDismissed = segment != null && segment.Id === dismissedSegmentIdRef.current;
             // Once playback has moved on to a different (or no) segment,
@@ -480,6 +518,7 @@ export default function PlayerScreen() {
           }
           case "duration":
             setDuration(data ?? 0);
+            durationRef.current = data ?? 0;
             break;
           case "volume":
             setVolume(data ?? 100);
@@ -555,6 +594,23 @@ export default function PlayerScreen() {
     }, PROGRESS_REPORT_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [status, session, itemId, playSessionId, playMethod, mediaSource, paused]);
+
+  // Taskbar progress strip is only meaningful while this screen is mounted
+  // and actually playing — clear it on pause (so the taskbar doesn't keep
+  // showing stale progress for a paused video) and on unmount (navigating
+  // away, closing the app). The time-pos observer above re-sets it once
+  // playback resumes.
+  useEffect(() => {
+    if (status !== "playing" || paused) {
+      clearPlaybackProgress();
+    }
+  }, [status, paused]);
+
+  useEffect(() => {
+    return () => {
+      clearPlaybackProgress();
+    };
+  }, []);
 
   // Keep mpv's visible video region matched to the full-bleed stage div.
   //
@@ -873,9 +929,46 @@ export default function PlayerScreen() {
   }
 
   /** Forces the init effect to re-resolve PlaybackInfo and reload mpv with a new stream selection. */
-  function reloadWithSelection(audioStreamIndex: number | undefined, subtitleStreamIndex: number | undefined) {
-    pendingStreamSelectionRef.current = { audioStreamIndex, subtitleStreamIndex };
+  function reloadWithSelection(
+    audioStreamIndex: number | undefined,
+    subtitleStreamIndex: number | undefined,
+    maxStreamingBitrate?: number,
+  ) {
+    pendingStreamSelectionRef.current = {
+      audioStreamIndex,
+      subtitleStreamIndex,
+      maxStreamingBitrate: maxStreamingBitrate ?? pendingStreamSelectionRef.current.maxStreamingBitrate,
+    };
     setReloadToken((t) => t + 1);
+  }
+
+  /**
+   * Changes mpv's playback rate in place — no reload needed, unlike track/
+   * quality switches. Leaves the info panel open (unlike selectAudioTrack/
+   * selectSubtitleTrack) since this is a session setting the user may want
+   * to glance at or adjust again, not a one-shot pick from a list.
+   */
+  async function selectPlaybackSpeed(speed: number) {
+    playbackSpeedRef.current = speed;
+    setPlaybackSpeed(speed);
+    await setProperty("speed", speed);
+  }
+
+  /**
+   * Re-resolves PlaybackInfo with a capped maxStreamingBitrate so the server
+   * makes a fresh direct-play/transcode decision at (approximately) that
+   * quality — the same mechanism Jellyfin Web's own quality selector uses.
+   * Always reloads, even going back to Auto, since there's no in-place way
+   * to undo a transcode the server already committed to.
+   */
+  function selectQuality(index: number) {
+    setActiveMenu(null);
+    setQualityIndex(index);
+    reloadWithSelection(
+      selectedAudioIndex ?? undefined,
+      selectedSubtitleIndex === "off" ? undefined : selectedSubtitleIndex,
+      QUALITY_OPTIONS[index].maxStreamingBitrate,
+    );
   }
 
   async function selectAudioTrack(index: number) {
@@ -1082,6 +1175,42 @@ export default function PlayerScreen() {
                         <span className="player-info-value">{value}</span>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Editable controls, same panel as the read-only rows
+                      above — not a separate menu, since these are settings
+                      for this playback session rather than a track pick. */}
+                  <div className="player-info-divider" />
+                  <div className="player-info-controls">
+                    <div className="player-info-control-row">
+                      <span className="player-info-label">Speed</span>
+                      <div className="player-info-pill-group">
+                        {PLAYBACK_SPEED_OPTIONS.map((speed) => (
+                          <button
+                            key={speed}
+                            className={speed === playbackSpeed ? "player-info-pill active" : "player-info-pill"}
+                            onClick={() => selectPlaybackSpeed(speed)}
+                          >
+                            {speed === 1 ? "1×" : `${speed}×`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="player-info-control-row">
+                      <span className="player-info-label">Quality</span>
+                      <select
+                        className="player-info-select"
+                        value={qualityIndex}
+                        onChange={(e) => selectQuality(Number(e.currentTarget.value))}
+                        aria-label="Quality"
+                      >
+                        {QUALITY_OPTIONS.map((option, index) => (
+                          <option key={option.label} value={index}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </>
               )}

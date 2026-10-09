@@ -6,6 +6,7 @@ import { getArrConfig } from "../lib/arrConfigStore";
 import { FullBleedContext } from "../lib/FullBleedContext";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
+import OverlayScrollbar from "./ui/OverlayScrollbar";
 
 interface NavItem {
   to: string;
@@ -77,6 +78,27 @@ const REQUESTS_NAV_ITEM: NavItem = {
 };
 
 /**
+ * System health (Sonarr/Radarr) plus Prowlarr indexer status, stacked
+ * together on one screen (see MaintenanceScreen). Gated on any one of the
+ * three being configured+enabled, not all — it's useful the moment one of
+ * them is connected. Wrench icon (not a bell) since this is upkeep/status,
+ * not a push-notification feed — the Settings nav item just below already
+ * owns the gear glyph, so this deliberately isn't gear-shaped. Path is
+ * Lucide's "wrench" icon (ISC license, lucide.dev) rather than a hand-drawn
+ * one — freehand wrench paths at this size kept coming out misshapen.
+ */
+const MAINTENANCE_NAV_ITEM: NavItem = {
+  to: "/maintenance",
+  label: "Maintenance",
+  activeMatch: (path) => path.startsWith("/maintenance"),
+  icon: (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    </svg>
+  ),
+};
+
+/**
  * Persistent left icon rail (Home / Library / Settings) plus a search field
  * that floats over each page's own content rather than occupying its own
  * header strip. "Editorial Cinema" shell: thin rail in the manner of an
@@ -101,6 +123,7 @@ export default function AppShell() {
   const [sonarrEnabled, setSonarrEnabled] = useState(false);
   const [radarrEnabled, setRadarrEnabled] = useState(false);
   const [seerrEnabled, setSeerrEnabled] = useState(false);
+  const [prowlarrEnabled, setProwlarrEnabled] = useState(false);
   const [fullBleed, setFullBleed] = useState(false);
   // Where to return to when the search box is cleared — captured the moment
   // the user starts typing from a non-/search screen, so clearing the box
@@ -122,13 +145,15 @@ export default function AppShell() {
     location.pathname === "/settings" ||
     location.pathname.startsWith("/sonarr") ||
     location.pathname.startsWith("/radarr") ||
-    location.pathname.startsWith("/requests");
+    location.pathname.startsWith("/requests") ||
+    location.pathname.startsWith("/maintenance");
   const navItems = [
     ...BASE_NAV_ITEMS,
     ...(sonarrEnabled ? [SONARR_NAV_ITEM] : []),
     ...(radarrEnabled ? [RADARR_NAV_ITEM] : []),
     ...(seerrEnabled ? [REQUESTS_NAV_ITEM] : []),
   ];
+  const maintenanceEnabled = sonarrEnabled || radarrEnabled || prowlarrEnabled;
 
   useEffect(() => {
     // Re-checked on every route change (cheap — one local JSON read, no
@@ -140,11 +165,13 @@ export default function AppShell() {
         setSonarrEnabled(config.sonarr?.enabled ?? false);
         setRadarrEnabled(config.radarr?.enabled ?? false);
         setSeerrEnabled(config.seerr?.enabled ?? false);
+        setProwlarrEnabled(config.prowlarr?.enabled ?? false);
       })
       .catch(() => {
         setSonarrEnabled(false);
         setRadarrEnabled(false);
         setSeerrEnabled(false);
+        setProwlarrEnabled(false);
       });
   }, [location.pathname]);
 
@@ -213,6 +240,20 @@ export default function AppShell() {
           })}
         </div>
         <div className="flex flex-col items-center gap-1.5">
+          {maintenanceEnabled && (
+            <Link
+              to={MAINTENANCE_NAV_ITEM.to}
+              title={MAINTENANCE_NAV_ITEM.label}
+              aria-current={MAINTENANCE_NAV_ITEM.activeMatch(location.pathname) ? "page" : undefined}
+              className={`flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
+                MAINTENANCE_NAV_ITEM.activeMatch(location.pathname)
+                  ? "bg-accent/15 text-accent"
+                  : "text-text-muted hover:bg-white/5 hover:text-text"
+              }`}
+            >
+              {MAINTENANCE_NAV_ITEM.icon}
+            </Link>
+          )}
           <Link
             to="/settings"
             title="Settings"
@@ -302,8 +343,9 @@ export default function AppShell() {
             </div>
           )}
         </div>
-        <main
-          className={`min-w-0 flex-1 overflow-y-auto overflow-x-hidden ${
+        <OverlayScrollbar
+          as="main"
+          className={`h-full min-w-0 ${
             // The back button/search row floats at top-5 and is ~44px tall,
             // so a plain pt-6 (24px) leaves its content sitting underneath
             // it. pt-20 (80px) clears it with room to spare. fullBleed
@@ -314,7 +356,7 @@ export default function AppShell() {
           <FullBleedContext.Provider value={setFullBleed}>
             <Outlet />
           </FullBleedContext.Provider>
-        </main>
+        </OverlayScrollbar>
       </div>
     </div>
   );

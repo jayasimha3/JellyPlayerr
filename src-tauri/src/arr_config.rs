@@ -1,4 +1,4 @@
-//! Persistence for arr-stack (Sonarr, Radarr) and Seerr server config.
+//! Persistence for arr-stack (Sonarr, Radarr, Prowlarr) and Seerr server config.
 //!
 //! Same shape as `servers.rs` — base URL is non-secret and lives in a plain
 //! JSON file under the app's config directory. The API key is secret and
@@ -33,12 +33,20 @@ pub struct ArrServerConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ArrConfig {
+    /// Shared host (scheme + hostname, no port) the Settings UI defaults
+    /// each service's URL to. Purely a UI convenience — each service's own
+    /// `base_url` below is still the complete URL actually used for
+    /// requests, so this field has no effect on sonarr.rs/radarr.rs/etc.
+    #[serde(default)]
+    pub shared_address: Option<String>,
     #[serde(default)]
     pub sonarr: Option<ArrServerConfig>,
     #[serde(default)]
     pub radarr: Option<ArrServerConfig>,
     #[serde(default)]
     pub seerr: Option<ArrServerConfig>,
+    #[serde(default)]
+    pub prowlarr: Option<ArrServerConfig>,
 }
 
 fn arr_config_file_path(app: &AppHandle) -> Result<PathBuf, String> {

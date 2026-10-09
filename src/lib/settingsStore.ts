@@ -42,6 +42,8 @@ export interface AppSettings {
   subtitle_appearance: SubtitleAppearance;
   /** Show a "Skip Intro"/"Skip Credits" button during a server-detected media segment. */
   skip_intro_outro: boolean;
+  /** UI accent color as "#RRGGBB" — one of ACCENT_COLOR_PRESETS. Applied to --color-accent (see applyAccentColor). */
+  accent_color: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -50,7 +52,28 @@ export const DEFAULT_SETTINGS: AppSettings = {
   subtitles_default_off: false,
   subtitle_appearance: DEFAULT_SUBTITLE_APPEARANCE,
   skip_intro_outro: true,
+  accent_color: "#d7a765",
 };
+
+/** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */
+export const ACCENT_COLOR_PRESETS: Array<{ name: string; color: string; hover: string }> = [
+  { name: "Amber", color: "#d7a765", hover: "#e4bb82" },
+  { name: "Rose", color: "#d88a94", hover: "#e4a5ad" },
+  { name: "Crimson", color: "#d1636b", hover: "#dd8089" },
+  { name: "Orange", color: "#dc8c53", hover: "#e6a476" },
+  { name: "Lime", color: "#a3c15c", hover: "#b7cf7c" },
+  { name: "Teal", color: "#5bb8a8", hover: "#7ec8bb" },
+  { name: "Sky", color: "#6fa8d6", hover: "#8fbce0" },
+  { name: "Violet", color: "#9b87d4", hover: "#b3a3de" },
+  { name: "Orchid", color: "#c285c9", hover: "#cf9fd5" },
+];
+
+/** Applies the user's chosen accent color to the CSS variables App.css's @theme block defines (bg-accent, text-accent, etc. all derive from these at runtime). The app icon is multi-color and does not follow the accent. Call once at startup and whenever the setting changes. */
+export function applyAccentColor(hex: string): void {
+  const preset = ACCENT_COLOR_PRESETS.find((p) => p.color.toLowerCase() === hex.toLowerCase());
+  document.documentElement.style.setProperty("--color-accent", hex);
+  document.documentElement.style.setProperty("--color-accent-hover", preset?.hover ?? hex);
+}
 
 /** Common system/bundled fonts likely to render acceptably via mpv's libass fallback. Free text is also allowed. */
 export const FONT_FAMILY_OPTIONS = [

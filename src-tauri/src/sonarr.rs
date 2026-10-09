@@ -192,6 +192,15 @@ pub async fn sonarr_test_connection(
     Ok(SonarrSystemStatus { version, app_data })
 }
 
+/// `GET /health` — Sonarr's own self-diagnostics (indexer/download-client
+/// failures, update available, root folder missing, etc.), the same list
+/// shown as the bell icon in Sonarr's own web UI. Powers the app's
+/// Notification Center.
+#[tauri::command]
+pub async fn sonarr_get_health(base_url: String, api_key: String) -> Result<Value, SonarrApiError> {
+    get(&base_url, &api_key, "/health", &[]).await
+}
+
 // --- Series ---
 
 #[tauri::command]

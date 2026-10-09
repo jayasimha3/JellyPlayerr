@@ -167,6 +167,13 @@ pub async fn radarr_test_connection(
     Ok(RadarrSystemStatus { version, app_data })
 }
 
+/// `GET /health` — same self-diagnostics list as sonarr_get_health, pointed
+/// at Radarr. Powers the app's Notification Center.
+#[tauri::command]
+pub async fn radarr_get_health(base_url: String, api_key: String) -> Result<Value, RadarrApiError> {
+    get(&base_url, &api_key, "/health", &[]).await
+}
+
 // --- Movies ---
 
 #[tauri::command]

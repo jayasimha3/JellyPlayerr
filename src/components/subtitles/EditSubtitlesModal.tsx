@@ -3,6 +3,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models/media-stream";
 import { MediaStreamType } from "@jellyfin/sdk/lib/generated-client/models/media-stream-type";
 import Button from "../ui/Button";
+import OverlayScrollbar from "../ui/OverlayScrollbar";
 import {
   deleteSubtitle,
   downloadRemoteSubtitle,
@@ -166,7 +167,7 @@ export default function EditSubtitlesModal({
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1">
+        <OverlayScrollbar className="h-full flex flex-col gap-5 pr-1">
           {/* Current subtitles */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-text-muted">Current subtitles</span>
@@ -352,7 +353,7 @@ export default function EditSubtitlesModal({
               </div>
             )}
           </div>
-        </div>
+        </OverlayScrollbar>
 
         <div className="flex justify-end gap-2.5 pt-1">
           <Button variant="ghost" onClick={onClose}>

@@ -280,10 +280,22 @@ export interface SonarrSystemStatus {
   app_data: string | null;
 }
 
+/** One entry from `GET /health` — Sonarr's own self-diagnostics (bad indexer, missing root folder, update available, etc). */
+export interface SonarrHealthCheck {
+  source: string;
+  type: "ok" | "notice" | "warning" | "error";
+  message: string;
+  wikiUrl?: string;
+}
+
 // --- Commands ---
 
 export function testConnection(baseUrl: string, apiKey: string): Promise<SonarrSystemStatus> {
   return call("sonarr_test_connection", { baseUrl, apiKey });
+}
+
+export function getHealth(baseUrl: string, apiKey: string): Promise<SonarrHealthCheck[]> {
+  return call("sonarr_get_health", { baseUrl, apiKey });
 }
 
 export function getSeries(baseUrl: string, apiKey: string): Promise<SonarrSeries[]> {

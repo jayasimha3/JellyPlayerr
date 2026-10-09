@@ -103,6 +103,21 @@ body.player-active {
   background: transparent;
 }
 
+/* Used by OverlayScrollbar to hide a container's native scrollbar (it
+   draws its own thin pill thumb on top instead) without disabling actual
+   scroll — the element still scrolls via wheel/touch/keyboard, only the
+   browser-drawn thumb+gutter are suppressed, so toggling scrollability
+   never shifts sibling content over. */
+.scrollbar-none {
+  scrollbar-width: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ---- Custom titlebar (replaces the native one — decorations: false in
    tauri.conf.json) ----
 

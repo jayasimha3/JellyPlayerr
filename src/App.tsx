@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
+import { getSettings, applyAccentColor } from "./lib/settingsStore";
 import TitleBar from "./components/TitleBar";
 import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -20,6 +22,7 @@ import RadarrScreen from "./screens/RadarrScreen";
 import RadarrMovieDetailScreen from "./screens/RadarrMovieDetailScreen";
 import RadarrActivityScreen from "./screens/RadarrActivityScreen";
 import RequestsScreen from "./screens/RequestsScreen";
+import MaintenanceScreen from "./screens/MaintenanceScreen";
 import MpvSpikeScreen from "./screens/MpvSpikeScreen";
 import "./App.css";
 
@@ -75,6 +78,7 @@ function AppRoutes() {
         <Route path="/radarr/activity" element={<RadarrActivityScreen />} />
         <Route path="/radarr/movie/:movieId" element={<RadarrMovieDetailScreen />} />
         <Route path="/requests" element={<RequestsScreen />} />
+        <Route path="/maintenance" element={<MaintenanceScreen />} />
       </Route>
     </Routes>
   );
@@ -89,6 +93,14 @@ function RequireSessionNoShell({ children }: { children: React.ReactNode }) {
 }
 
 function App() {
+  // Local app preference, not account-bound — applied before/independent of
+  // auth so the accent is correct on the pre-login server/connect screens too.
+  useEffect(() => {
+    getSettings()
+      .then((settings) => applyAccentColor(settings.accent_color))
+      .catch(() => {});
+  }, []);
+
   return (
     <AuthProvider>
       <HashRouter>

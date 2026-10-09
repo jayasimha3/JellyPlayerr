@@ -28,10 +28,19 @@ pub struct Settings {
     /// effect at all when the server has no segment provider installed.
     #[serde(default = "default_skip_intro_outro")]
     pub skip_intro_outro: bool,
+    /// UI accent color as "#RRGGBB", mirrored onto the frontend's
+    /// `--color-accent`/`--color-accent-hover` CSS variables (see
+    /// App.css's `@theme` block) at startup. One of ACCENT_COLOR_PRESETS
+    /// in settingsStore.ts, though not enforced here.
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
 }
 
 fn default_skip_intro_outro() -> bool {
     true
+}
+fn default_accent_color() -> String {
+    "#d7a765".to_string()
 }
 
 // Not #[derive(Default)] — that would give skip_intro_outro: false, which
@@ -47,6 +56,7 @@ impl Default for Settings {
             subtitles_default_off: false,
             subtitle_appearance: SubtitleAppearance::default(),
             skip_intro_outro: default_skip_intro_outro(),
+            accent_color: default_accent_color(),
         }
     }
 }

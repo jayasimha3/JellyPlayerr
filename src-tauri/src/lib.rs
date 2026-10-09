@@ -2,11 +2,13 @@ use tauri_plugin_window_state::StateFlags;
 
 mod arr_config;
 mod credentials;
+mod prowlarr;
 mod radarr;
 mod seerr;
 mod servers;
 mod settings;
 mod sonarr;
+mod taskbar;
 // Windows-only (raw Win32); this app only targets Windows.
 mod fullscreen_fix;
 
@@ -52,6 +54,7 @@ pub fn run() {
             credentials::get_arr_api_key,
             credentials::delete_arr_api_key,
             sonarr::sonarr_test_connection,
+            sonarr::sonarr_get_health,
             sonarr::sonarr_get_series,
             sonarr::sonarr_get_series_detail,
             sonarr::sonarr_update_series,
@@ -73,6 +76,7 @@ pub fn run() {
             sonarr::sonarr_get_tags,
             sonarr::sonarr_create_tag,
             radarr::radarr_test_connection,
+            radarr::radarr_get_health,
             radarr::radarr_get_movies,
             radarr::radarr_get_movie_detail,
             radarr::radarr_update_movie,
@@ -106,6 +110,13 @@ pub fn run() {
             seerr::seerr_retry_request,
             seerr::seerr_delete_request,
             seerr::seerr_delete_media,
+            prowlarr::prowlarr_test_connection,
+            prowlarr::prowlarr_get_indexers,
+            prowlarr::prowlarr_get_indexer_status,
+            prowlarr::prowlarr_test_indexer,
+            prowlarr::prowlarr_test_all_indexers,
+            taskbar::set_playback_progress,
+            taskbar::clear_playback_progress,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

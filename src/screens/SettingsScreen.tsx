@@ -6,9 +6,11 @@ import { useAuth } from "../lib/AuthContext";
 import {
   getSettings,
   saveSettings,
+  applyAccentColor,
   DEFAULT_SETTINGS,
   LANGUAGE_OPTIONS,
   FONT_FAMILY_OPTIONS,
+  ACCENT_COLOR_PRESETS,
   type AppSettings,
   type SubtitleAppearance,
   type AssOverrideMode,
@@ -34,6 +36,12 @@ import {
   getSeerrApiKey,
   saveSeerrApiKey,
   deleteSeerrApiKey,
+  getProwlarrApiKey,
+  saveProwlarrApiKey,
+  deleteProwlarrApiKey,
+  splitAddressAndPort,
+  composeBaseUrl,
+  ARR_DEFAULT_PORTS,
   type ArrConfig,
   type ArrServerConfig,
 } from "../lib/arrConfigStore";
@@ -52,6 +60,11 @@ import {
   SeerrUnreachableError,
   SeerrUnauthorizedError,
 } from "../lib/seerr";
+import {
+  testConnection as testProwlarrConnection,
+  ProwlarrUnreachableError,
+  ProwlarrUnauthorizedError,
+} from "../lib/prowlarr";
 import Button from "../components/ui/Button";
 
 /**
@@ -75,7 +88,7 @@ import Button from "../components/ui/Button";
  * the menu rather than a subsection.
  */
 
-type SectionId = "playback" | "subtitles" | "connections" | "account";
+type SectionId = "playback" | "subtitles" | "appearance" | "connections" | "account";
 
 interface SectionDef {
   id: SectionId;
@@ -107,9 +120,20 @@ const SECTIONS: SectionDef[] = [
     ),
   },
   {
+    id: "appearance",
+    title: "Appearance",
+    description: "Pick the app's accent color.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 3.5v17M3.5 12h17" strokeWidth="1.4" opacity="0.5" />
+      </svg>
+    ),
+  },
+  {
     id: "connections",
     title: "Server connections",
-    description: "Connect Sonarr, Radarr, and Seerr to manage monitoring, searches, and requests from JellyPlayerr.",
+    description: "Connect Sonarr, Radarr, Seerr, and Prowlarr to manage monitoring, searches, requests, and indexers from JellyPlayerr.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="4" width="18" height="7" rx="1.5" />
@@ -910,20 +934,108 @@ function SubtitleAppearanceSection() {
   );
 }
 
+/**
+ * Accent color picker — a curated swatch grid (ACCENT_COLOR_PRESETS) rather
+ * than a free-form <input type="color">, so every option keeps a matching,
+ * pre-picked hover shade and known-good contrast against the dark theme.
+ * Applies live via applyAccentColor (CSS variable overrides) before the
+ * save round-trip finishes, same immediate-feedback pattern as the
+ * subtitle preview above.
+ */
+function AppearanceSection() {
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  useEffect(() => {
+    getSettings()
+      .then(setSettings)
+      .catch(() => setSettings(DEFAULT_SETTINGS))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function selectColor(hex: string) {
+    applyAccentColor(hex);
+    const next = { ...settings, accent_color: hex };
+    setSettings(next);
+    setSaveState("saving");
+    try {
+      await saveSettings(next);
+      setSaveState("saved");
+      setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-10">
+        <SectionHeader title="Appearance" />
+        <p className="text-text-muted">Loading…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-10">
+      <SectionHeader title="Appearance" />
+      <section className="flex flex-col gap-4">
+        <p className="text-xs text-text-faint">
+          Changes JellyPlayerr's accent color — used for highlights, active states, and buttons
+          throughout the app. Takes effect immediately.
+        </p>
+
+        <div className="rounded-xl border border-border bg-surface p-5">
+          <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+            {ACCENT_COLOR_PRESETS.map((preset) => {
+              const active = preset.color.toLowerCase() === settings.accent_color.toLowerCase();
+              return (
+                <button
+                  key={preset.color}
+                  type="button"
+                  onClick={() => selectColor(preset.color)}
+                  aria-pressed={active}
+                  className={`flex flex-col items-center gap-2 rounded-lg border p-3 transition-colors ${
+                    active ? "border-accent bg-accent/10" : "border-border hover:border-accent/50"
+                  }`}
+                >
+                  <span
+                    className="h-8 w-8 rounded-full border border-white/10"
+                    style={{ backgroundColor: preset.color }}
+                  />
+                  <span className="text-xs text-text-muted">{preset.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="mt-4 text-xs text-text-faint" aria-live="polite">
+            {saveState === "saving" && "Saving…"}
+            {saveState === "saved" && "Saved."}
+            {saveState === "error" && "Couldn't save settings."}
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 type ConnectionTestState =
   | { status: "idle" }
   | { status: "testing" }
   | { status: "success"; version: string }
   | { status: "error"; message: string };
 
-/** Shared shape ArrConnectionCard needs to read/write one integration's slice of ArrConfig. */
+/** Shared shape ArrConnectionAccordionItem needs to read/write one integration's slice of ArrConfig. */
 interface ArrIntegrationAdapter {
   name: string;
   /** What enabling this integration actually turns on in the rest of the app — shown under the card's heading. */
   enabledDescription: string;
   /** Short form of the same fact, for the enable checkbox's own label. */
   enabledLabel: string;
-  urlPlaceholder: string;
+  /** This service's conventional port — pre-fills the port field and composes the default base_url with the shared address. */
+  defaultPort: number;
   apiKeyHint: string;
   readConfig: (config: ArrConfig) => ArrServerConfig | null;
   writeConfig: (config: ArrConfig, next: ArrServerConfig) => ArrConfig;
@@ -939,7 +1051,7 @@ const SONARR_ADAPTER: ArrIntegrationAdapter = {
   name: "Sonarr",
   enabledDescription: "The Sonarr tab stays hidden until this is configured and enabled.",
   enabledLabel: "Enable the Sonarr tab and show detail-page controls",
-  urlPlaceholder: "http://localhost:8989",
+  defaultPort: ARR_DEFAULT_PORTS.sonarr,
   apiKeyHint: "Found in Sonarr under Settings → General → Security",
   readConfig: (config) => config.sonarr,
   writeConfig: (config, next) => ({ ...config, sonarr: next }),
@@ -955,7 +1067,7 @@ const RADARR_ADAPTER: ArrIntegrationAdapter = {
   name: "Radarr",
   enabledDescription: "The Radarr tab stays hidden until this is configured and enabled.",
   enabledLabel: "Enable the Radarr tab and show detail-page controls",
-  urlPlaceholder: "http://localhost:7878",
+  defaultPort: ARR_DEFAULT_PORTS.radarr,
   apiKeyHint: "Found in Radarr under Settings → General → Security",
   readConfig: (config) => config.radarr,
   writeConfig: (config, next) => ({ ...config, radarr: next }),
@@ -971,14 +1083,14 @@ const RADARR_ADAPTER: ArrIntegrationAdapter = {
  * Unlike Sonarr/Radarr, Seerr has no dedicated nav tab (see the search
  * integration) — enabling it only turns on the "Not in your
  * library" section of search results. enabledDescription says so instead
- * of ArrConnectionCard's generic "the {name} tab stays hidden" copy, which
+ * of ArrConnectionAccordionItem's generic "the {name} tab stays hidden" copy, which
  * would be wrong here.
  */
 const SEERR_ADAPTER: ArrIntegrationAdapter = {
   name: "Seerr",
   enabledDescription: "Search results stay Jellyfin-only until this is configured and enabled.",
   enabledLabel: "Enable Seerr results and requests in search",
-  urlPlaceholder: "http://localhost:5055",
+  defaultPort: ARR_DEFAULT_PORTS.seerr,
   apiKeyHint: "Found in Seerr under Settings → General → API Key",
   readConfig: (config) => config.seerr,
   writeConfig: (config, next) => ({ ...config, seerr: next }),
@@ -991,26 +1103,72 @@ const SEERR_ADAPTER: ArrIntegrationAdapter = {
 };
 
 /**
- * One integration's connection form (URL, API key, enable toggle, test/save)
- * — the merged Server connections section renders one of these per
- * integration instead of each getting its own subsection. Takes the
- * currently-saved ArrConfig from the parent (which owns the single shared
- * load) and reports changes back up through onSaved, rather than each card
- * loading/saving the whole ArrConfig independently — that's what caused the
- * Sonarr/Radarr save-clobbers-the-other-one bug this component replaces.
+ * Prowlarr has no nav tab and no library-management workflow of its own —
+ * enabling it only turns on the indexer status list on the Maintenance
+ * page (see MaintenanceScreen), which is read-only (status + test button
+ * per indexer, nothing to monitor/search/request). enabledDescription says
+ * so instead of ArrConnectionAccordionItem's generic "the {name} tab" copy.
  */
-function ArrConnectionCard({
+const PROWLARR_ADAPTER: ArrIntegrationAdapter = {
+  name: "Prowlarr",
+  enabledDescription: "The Indexers list on the Maintenance page stays hidden until this is configured and enabled.",
+  enabledLabel: "Enable the Indexers list on the Maintenance page",
+  defaultPort: ARR_DEFAULT_PORTS.prowlarr,
+  apiKeyHint: "Found in Prowlarr under Settings → General → Security",
+  readConfig: (config) => config.prowlarr,
+  writeConfig: (config, next) => ({ ...config, prowlarr: next }),
+  getApiKey: getProwlarrApiKey,
+  saveApiKey: saveProwlarrApiKey,
+  deleteApiKey: deleteProwlarrApiKey,
+  testConnection: testProwlarrConnection,
+  isUnreachableError: (err) => err instanceof ProwlarrUnreachableError,
+  isUnauthorizedError: (err) => err instanceof ProwlarrUnauthorizedError,
+};
+
+/**
+ * One integration's connection accordion item — a collapsed single-line
+ * header (icon-style initial badge, resolved address, enabled pill) that
+ * expands to the full form (port, override toggle/address, API key,
+ * enable toggle, test/save). Collapsed by default so four integrations
+ * fit in far less space than one full card each; expanding is the only
+ * way to reach the API key or override fields, matching the fact that
+ * most visits here are "is this still on" glances rather than edits.
+ *
+ * Takes the currently-saved ArrConfig from the parent (which owns the
+ * single shared load) and reports changes back up through onSaved, rather
+ * than loading/saving the whole ArrConfig independently — that's what
+ * caused the Sonarr/Radarr save-clobbers-the-other-one bug this component
+ * replaces.
+ *
+ * The actual base_url saved is always composed from address + port (see
+ * composeBaseUrl) — the address defaults to the shared one set above this
+ * item, but a checkbox inside the expanded form lets it be overridden to a
+ * different host for setups where a service doesn't live on the same box
+ * as the rest of the arr stack.
+ */
+function ArrConnectionAccordionItem({
   adapter,
   config,
+  sharedAddress,
+  expanded,
+  onToggle,
   onSaved,
 }: {
   adapter: ArrIntegrationAdapter;
   config: ArrConfig;
+  sharedAddress: string;
+  expanded: boolean;
+  onToggle: () => void;
   onSaved: (next: ArrConfig) => void;
 }) {
   const saved = adapter.readConfig(config);
+  const savedSplit = saved ? splitAddressAndPort(saved.base_url) : null;
+  const initialOverridden = savedSplit !== null && savedSplit.address !== sharedAddress;
+
   const [loading, setLoading] = useState(true);
-  const [baseUrl, setBaseUrl] = useState(saved?.base_url ?? "");
+  const [overridden, setOverridden] = useState(initialOverridden);
+  const [overrideAddress, setOverrideAddress] = useState(initialOverridden ? savedSplit!.address : "");
+  const [port, setPort] = useState<number>(savedSplit?.port ?? adapter.defaultPort);
   const [apiKey, setApiKey] = useState("");
   const [apiKeyDirty, setApiKeyDirty] = useState(false);
   const [enabled, setEnabled] = useState(saved?.enabled ?? false);
@@ -1024,19 +1182,22 @@ function ArrConnectionCard({
       .catch(() => setApiKey(""))
       .finally(() => setLoading(false));
     // Only on mount — the API key lives in the OS keychain, separate from
-    // the `config` prop, and isn't re-fetched just because a sibling card's
-    // save round-trips a new `config` object through this one too.
+    // the `config` prop, and isn't re-fetched just because a sibling
+    // item's save round-trips a new `config` object through this one too.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const effectiveAddress = overridden ? overrideAddress : sharedAddress;
+  const baseUrl = composeBaseUrl(effectiveAddress, port);
+
   async function handleTestConnection() {
-    if (!baseUrl.trim() || !apiKey.trim()) {
-      setTestState({ status: "error", message: "Enter both a URL and an API key first." });
+    if (!effectiveAddress.trim() || !apiKey.trim()) {
+      setTestState({ status: "error", message: "Enter both an address and an API key first." });
       return;
     }
     setTestState({ status: "testing" });
     try {
-      const status = await adapter.testConnection(baseUrl.trim(), apiKey.trim());
+      const status = await adapter.testConnection(baseUrl, apiKey.trim());
       setTestState({ status: "success", version: status.version });
     } catch (err) {
       if (adapter.isUnauthorizedError(err) || adapter.isUnreachableError(err)) {
@@ -1050,7 +1211,7 @@ function ArrConnectionCard({
   async function handleSave() {
     setSaveState("saving");
     try {
-      const nextConfig = adapter.writeConfig(config, { base_url: baseUrl.trim(), enabled });
+      const nextConfig = adapter.writeConfig(config, { base_url: baseUrl, enabled });
       await saveArrConfig(nextConfig);
       if (apiKeyDirty) {
         if (apiKey.trim()) {
@@ -1071,108 +1232,198 @@ function ArrConnectionCard({
   const idPrefix = adapter.name.toLowerCase();
 
   return (
-    <section className="flex flex-col gap-4">
-      <div>
-        <h2 className="font-serif text-lg font-medium tracking-tight text-text">{adapter.name}</h2>
-        <p className="mt-1 text-xs text-text-faint">
-          Connect JellyPlayerr to a {adapter.name} instance to manage monitoring and run searches
-          without leaving the app. {adapter.enabledDescription}
-        </p>
-      </div>
+    <div className="rounded-xl border border-border bg-surface">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-text">{adapter.name}</span>
+          <span className="block truncate font-mono text-xs text-text-faint">
+            {baseUrl || "Not configured"}
+            {overridden ? " · custom address" : ""}
+          </span>
+        </span>
+        <span
+          className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold ${
+            enabled ? "bg-accent/15 text-accent" : "bg-surface-raised text-text-faint"
+          }`}
+        >
+          {enabled ? "enabled" : "disabled"}
+        </span>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          className={`flex-shrink-0 text-text-faint transition-transform ${expanded ? "rotate-90" : ""}`}
+        >
+          <path d="M9 18l6-6-6-6" />
+        </svg>
+      </button>
 
-      <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${idPrefix}-url`} className="text-sm font-medium text-text-muted">
-            {adapter.name} URL
+      {expanded && (
+        <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
+          <p className="text-xs text-text-faint">
+            Connect JellyPlayerr to a {adapter.name} instance to manage monitoring and run searches
+            without leaving the app. {adapter.enabledDescription}
+          </p>
+
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${idPrefix}-port`} className="text-sm font-medium text-text-muted">
+                Port
+              </label>
+              <input
+                id={`${idPrefix}-port`}
+                type="number"
+                value={port}
+                onChange={(e) => {
+                  setPort(Number(e.currentTarget.value) || adapter.defaultPort);
+                  setTestState({ status: "idle" });
+                }}
+                className={`${selectClass} w-28`}
+              />
+            </div>
+
+            <div className="flex min-w-[220px] flex-1 flex-col gap-1.5">
+              <label htmlFor={`${idPrefix}-api-key`} className="text-sm font-medium text-text-muted">
+                API key
+              </label>
+              <input
+                id={`${idPrefix}-api-key`}
+                type="password"
+                value={loading ? "" : apiKey}
+                onChange={(e) => {
+                  setApiKey(e.currentTarget.value);
+                  setApiKeyDirty(true);
+                  setTestState({ status: "idle" });
+                }}
+                placeholder={loading ? "Loading…" : adapter.apiKeyHint}
+                disabled={loading}
+                autoComplete="off"
+                className={`${selectClass} disabled:opacity-50`}
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm text-text">
+            <input
+              type="checkbox"
+              checked={overridden}
+              onChange={(e) => {
+                setOverridden(e.currentTarget.checked);
+                setTestState({ status: "idle" });
+              }}
+            />
+            Use a different address for {adapter.name}
           </label>
-          <input
-            id={`${idPrefix}-url`}
-            type="text"
-            value={baseUrl}
-            onChange={(e) => {
-              setBaseUrl(e.currentTarget.value);
-              setTestState({ status: "idle" });
-            }}
-            placeholder={adapter.urlPlaceholder}
-            className={selectClass}
-          />
-        </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${idPrefix}-api-key`} className="text-sm font-medium text-text-muted">
-            API key
-          </label>
-          <input
-            id={`${idPrefix}-api-key`}
-            type="password"
-            value={loading ? "" : apiKey}
-            onChange={(e) => {
-              setApiKey(e.currentTarget.value);
-              setApiKeyDirty(true);
-              setTestState({ status: "idle" });
-            }}
-            placeholder={loading ? "Loading…" : adapter.apiKeyHint}
-            disabled={loading}
-            autoComplete="off"
-            className={`${selectClass} disabled:opacity-50`}
-          />
-        </div>
-
-        <label className="flex items-center gap-2 border-t border-border pt-4 text-sm text-text">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
-          {adapter.enabledLabel}
-        </label>
-
-        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-          <Button variant="secondary" onClick={handleTestConnection} disabled={testState.status === "testing"}>
-            {testState.status === "testing" ? "Testing…" : "Test connection"}
-          </Button>
-          <Button variant="primary" onClick={handleSave} disabled={saveState === "saving" || loading}>
-            {saveState === "saving" ? "Saving…" : "Save"}
-          </Button>
-          {testState.status === "success" && (
-            <p className="text-sm text-accent">
-              Connected — {adapter.name} v{testState.version}.
-            </p>
+          {overridden && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${idPrefix}-url`} className="text-sm font-medium text-text-muted">
+                {adapter.name} address
+              </label>
+              <input
+                id={`${idPrefix}-url`}
+                type="text"
+                value={overrideAddress}
+                onChange={(e) => {
+                  setOverrideAddress(e.currentTarget.value);
+                  setTestState({ status: "idle" });
+                }}
+                placeholder="http://192.168.1.50"
+                className={selectClass}
+              />
+            </div>
           )}
-          {testState.status === "error" && <p className="text-sm text-danger">{testState.message}</p>}
-        </div>
 
-        <p className="text-xs text-text-faint" aria-live="polite">
-          {saveState === "saving" && "Saving…"}
-          {saveState === "saved" && "Saved."}
-          {saveState === "error" && `Couldn't save ${adapter.name} settings.`}
-        </p>
-      </div>
-    </section>
+          <label className="flex items-center gap-2 border-t border-border pt-4 text-sm text-text">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
+            {adapter.enabledLabel}
+          </label>
+
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+            <Button variant="secondary" onClick={handleTestConnection} disabled={testState.status === "testing"}>
+              {testState.status === "testing" ? "Testing…" : "Test connection"}
+            </Button>
+            <Button variant="primary" onClick={handleSave} disabled={saveState === "saving" || loading}>
+              {saveState === "saving" ? "Saving…" : "Save"}
+            </Button>
+            {testState.status === "success" && (
+              <p className="text-sm text-accent">
+                Connected — {adapter.name} v{testState.version}.
+              </p>
+            )}
+            {testState.status === "error" && <p className="text-sm text-danger">{testState.message}</p>}
+          </div>
+
+          <p className="text-xs text-text-faint" aria-live="polite">
+            {saveState === "saving" && "Saving…"}
+            {saveState === "saved" && "Saved."}
+            {saveState === "error" && `Couldn't save ${adapter.name} settings.`}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
+const ARR_ADAPTERS = [SONARR_ADAPTER, RADARR_ADAPTER, SEERR_ADAPTER, PROWLARR_ADAPTER];
+
 /**
- * Merged Sonarr + Radarr + Seerr connection settings: base URL
+ * Merged Sonarr + Radarr + Seerr + Prowlarr connection settings: base URL
  * (non-secret, plain JSON — see arr_config.rs) and API key (secret, OS
  * keychain — see credentials.rs's arr_* commands) for each, mirroring the
  * Jellyfin server/credential split. Unlike the Jellyfin/subtitle sections
  * above, there's no server-side counterpart here — this is purely local
- * app config for external services, shown as one "Server connections"
- * section (each as its own card via ArrConnectionCard) rather than a
- * separate subsection per integration, since they're the same kind of
- * thing and only going to grow in number.
+ * app config for external services, shown as a collapsed-by-default
+ * accordion list (one ArrConnectionAccordionItem per integration) rather
+ * than a full card each, so glancing at which services are on/off doesn't
+ * take a full page of scrolling.
  *
  * The ArrConfig load/save is owned here, once, and handed down to every
- * card — each card only ever patches its own slice (see
+ * item — each item only ever patches its own slice (see
  * ArrIntegrationAdapter.writeConfig) off of the latest config this component
  * holds, so saving one integration can no longer clobber another's
- * already-saved settings.
+ * already-saved settings. Expanded state is also owned here (rather than
+ * each item's own local state) so only one accordion item opens at a time.
  */
 function ServerConnectionsSection() {
   const [config, setConfig] = useState<ArrConfig | null>(null);
+  const [sharedAddress, setSharedAddress] = useState("");
+  const [sharedSaveState, setSharedSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
     getArrConfig()
-      .then(setConfig)
-      .catch(() => setConfig({ sonarr: null, radarr: null, seerr: null }));
+      .then((loaded) => {
+        setConfig(loaded);
+        setSharedAddress(loaded.shared_address ?? "");
+      })
+      .catch(() => {
+        setConfig({ shared_address: null, sonarr: null, radarr: null, seerr: null, prowlarr: null });
+      });
   }, []);
+
+  async function persistSharedAddress() {
+    if (!config) return;
+    const trimmed = sharedAddress.trim();
+    const nextConfig = { ...config, shared_address: trimmed || null };
+    setConfig(nextConfig);
+    setSharedSaveState("saving");
+    try {
+      await saveArrConfig(nextConfig);
+      setSharedSaveState("saved");
+      setTimeout(() => setSharedSaveState((s) => (s === "saved" ? "idle" : s)), 1500);
+    } catch {
+      setSharedSaveState("error");
+    }
+  }
 
   if (config === null) {
     return (
@@ -1184,11 +1435,51 @@ function ServerConnectionsSection() {
   }
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-8">
       <SectionHeader title="Server connections" />
-      <ArrConnectionCard adapter={SONARR_ADAPTER} config={config} onSaved={setConfig} />
-      <ArrConnectionCard adapter={RADARR_ADAPTER} config={config} onSaved={setConfig} />
-      <ArrConnectionCard adapter={SEERR_ADAPTER} config={config} onSaved={setConfig} />
+      <p className="-mt-4 text-xs text-text-faint">
+        Connect Sonarr, Radarr, Seerr, and Prowlarr to manage monitoring, searches, requests, and
+        indexers from JellyPlayerr. Tap a service below to configure it.
+      </p>
+
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+        <label htmlFor="shared-address" className="flex-shrink-0 text-sm font-medium text-text-muted">
+          Shared address
+        </label>
+        <input
+          id="shared-address"
+          type="text"
+          value={sharedAddress}
+          onChange={(e) => setSharedAddress(e.currentTarget.value)}
+          onBlur={persistSharedAddress}
+          placeholder="http://localhost or http://192.168.1.50"
+          className={`${selectClass} flex-1`}
+        />
+        <p className="w-14 flex-shrink-0 text-xs text-text-faint" aria-live="polite">
+          {sharedSaveState === "saving" && "Saving…"}
+          {sharedSaveState === "saved" && "Saved."}
+          {sharedSaveState === "error" && "Error"}
+        </p>
+      </div>
+      <p className="-mt-6 text-xs text-text-faint">
+        Most setups run all four on the same machine, each on its own port — set that machine's
+        address once here, and each service below only needs its port unless it's configured to
+        use a different address.
+      </p>
+
+      <div className="flex flex-col gap-2">
+        {ARR_ADAPTERS.map((adapter) => (
+          <ArrConnectionAccordionItem
+            key={adapter.name}
+            adapter={adapter}
+            config={config}
+            sharedAddress={sharedAddress}
+            expanded={expanded === adapter.name}
+            onToggle={() => setExpanded((current) => (current === adapter.name ? null : adapter.name))}
+            onSaved={setConfig}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -1327,6 +1618,8 @@ export default function SettingsScreen() {
         <PlaybackSection />
       ) : active === "subtitles" ? (
         <SubtitleAppearanceSection />
+      ) : active === "appearance" ? (
+        <AppearanceSection />
       ) : active === "connections" ? (
         <ServerConnectionsSection />
       ) : (

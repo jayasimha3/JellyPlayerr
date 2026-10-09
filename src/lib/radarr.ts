@@ -206,10 +206,22 @@ export interface RadarrSystemStatus {
   app_data: string | null;
 }
 
+/** One entry from `GET /health` — same shape as Sonarr's, see lib/sonarr.ts's SonarrHealthCheck. */
+export interface RadarrHealthCheck {
+  source: string;
+  type: "ok" | "notice" | "warning" | "error";
+  message: string;
+  wikiUrl?: string;
+}
+
 // --- Commands ---
 
 export function testConnection(baseUrl: string, apiKey: string): Promise<RadarrSystemStatus> {
   return call("radarr_test_connection", { baseUrl, apiKey });
+}
+
+export function getHealth(baseUrl: string, apiKey: string): Promise<RadarrHealthCheck[]> {
+  return call("radarr_get_health", { baseUrl, apiKey });
 }
 
 export function getMovies(baseUrl: string, apiKey: string): Promise<RadarrMovie[]> {

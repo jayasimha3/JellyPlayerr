@@ -59,9 +59,11 @@ function isSameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** Today's local-midnight Date and the one 6 days out — the inclusive 7-day window the calendar section requests from Radarr. */
+/** Today's local-midnight Date and the end of the 6th day out — the inclusive 7-day window the calendar section requests from Radarr. `end` is pinned to 23:59:59.999 so late releases on the last day aren't cut off by an exclusive midnight boundary. */
 export function getCalendarWeekRange(): { start: Date; end: Date } {
-  return { start: dayOffset(0), end: dayOffset(6) };
+  const end = dayOffset(6);
+  end.setHours(23, 59, 59, 999);
+  return { start: dayOffset(0), end };
 }
 
 /**

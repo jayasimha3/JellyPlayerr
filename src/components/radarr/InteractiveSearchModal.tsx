@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getReleasesForMovie, grabRelease, type RadarrRelease } from "../../lib/radarr";
+import OverlayScrollbar from "../ui/OverlayScrollbar";
 
 function formatSize(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
@@ -136,7 +137,7 @@ export default function InteractiveSearchModal({
         )}
 
         {releases && releases.length > 0 && (
-          <div className="flex-1 overflow-auto">
+          <OverlayScrollbar className="h-full">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-bg uppercase tracking-wide text-text-faint">
                 <tr>
@@ -234,7 +235,7 @@ export default function InteractiveSearchModal({
                 ))}
               </tbody>
             </table>
-          </div>
+          </OverlayScrollbar>
         )}
       </div>
     </div>

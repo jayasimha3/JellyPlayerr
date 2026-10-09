@@ -30,7 +30,18 @@ export async function resolvePlayback(
   api: Api,
   userId: string,
   itemId: string,
-  options: { startTimeTicks?: number; audioStreamIndex?: number; subtitleStreamIndex?: number } = {},
+  options: {
+    startTimeTicks?: number;
+    audioStreamIndex?: number;
+    subtitleStreamIndex?: number;
+    /**
+     * Caps the server's direct-play/transcode decision to this bitrate
+     * (bits/sec) — same mechanism as Jellyfin Web's quality selector.
+     * Omitted (or left at the device profile's effectively-unlimited
+     * default) lets the server direct-play whenever the source allows it.
+     */
+    maxStreamingBitrate?: number;
+  } = {},
 ): Promise<ResolvedPlayback> {
   const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
     itemId,
@@ -38,6 +49,7 @@ export async function resolvePlayback(
     startTimeTicks: options.startTimeTicks,
     audioStreamIndex: options.audioStreamIndex,
     subtitleStreamIndex: options.subtitleStreamIndex,
+    maxStreamingBitrate: options.maxStreamingBitrate,
     enableDirectPlay: true,
     enableDirectStream: true,
     enableTranscoding: true,
@@ -182,3 +194,23 @@ export function ticksToSeconds(ticks: number): number {
 
 export { PlayMethod };
 export type { MediaSourceInfo };
+
+export interface QualityOption {
+  label: string;
+  /** undefined = Auto (no cap — let the server direct-play whenever it can). */
+  maxStreamingBitrate: number | undefined;
+}
+
+/** Mirrors Jellyfin Web's own quality presets (bitrates in bits/sec). */
+export const QUALITY_OPTIONS: QualityOption[] = [
+  { label: "Auto", maxStreamingBitrate: undefined },
+  { label: "4K · 120 Mbps", maxStreamingBitrate: 120_000_000 },
+  { label: "1080p · 20 Mbps", maxStreamingBitrate: 20_000_000 },
+  { label: "1080p · 10 Mbps", maxStreamingBitrate: 10_000_000 },
+  { label: "720p · 8 Mbps", maxStreamingBitrate: 8_000_000 },
+  { label: "720p · 4 Mbps", maxStreamingBitrate: 4_000_000 },
+  { label: "480p · 3 Mbps", maxStreamingBitrate: 3_000_000 },
+  { label: "480p · 1.5 Mbps", maxStreamingBitrate: 1_500_000 },
+];
+
+export const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
