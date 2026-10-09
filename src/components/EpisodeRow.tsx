@@ -4,6 +4,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getImageUrl } from "../lib/images";
 import { formatRuntime } from "../lib/format";
+import FadeImage from "./ui/FadeImage";
 
 interface EpisodeRowProps {
   api: Api;
@@ -51,12 +52,11 @@ export default function EpisodeRow({ api, episode, sonarrEpisodeId, onInteractiv
 
       <div className="relative aspect-video w-56 flex-shrink-0 overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border">
         {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt=""
-            loading="lazy"
-            className={`h-full w-full object-cover ${played ? "opacity-60" : ""}`}
-          />
+          // Played dimming lives on a wrapper, not the image itself —
+          // FadeImage owns the img's own opacity for its fade-in.
+          <div className={`h-full w-full ${played ? "opacity-60" : ""}`}>
+            <FadeImage src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+          </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-text-faint">
             {episode.Name}

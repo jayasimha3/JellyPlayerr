@@ -8,7 +8,13 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
+
+/// These commands run off the main thread (`command(async)`), so two can
+/// overlap — held across each load→modify→save so one can't overwrite the
+/// other's change with a stale copy of the list.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Server {
@@ -52,14 +58,15 @@ fn save(app: &AppHandle, list: &ServerList) -> Result<(), String> {
 }
 
 /// Returns all saved servers.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_servers(app: AppHandle) -> Result<Vec<Server>, String> {
     Ok(load(&app)?.servers)
 }
 
 /// Adds a new server (or updates it, matched by id) and returns the full updated list.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_server(app: AppHandle, name: String, url: String) -> Result<Server, String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load(&app)?;
     let url = url.trim_end_matches('/').to_string();
 
@@ -82,8 +89,9 @@ pub fn save_server(app: AppHandle, name: String, url: String) -> Result<Server, 
 }
 
 /// Renames a saved server.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_server(app: AppHandle, id: String, name: String) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load(&app)?;
     let server = list
         .servers
@@ -95,8 +103,9 @@ pub fn rename_server(app: AppHandle, id: String, name: String) -> Result<(), Str
 }
 
 /// Removes a saved server and its stored credential, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_server(app: AppHandle, id: String) -> Result<(), String> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = load(&app)?;
     list.servers.retain(|s| s.id != id);
     save(&app, &list)?;

@@ -2,6 +2,7 @@
 import { Jellyfin, type Api } from "@jellyfin/sdk";
 import { getSystemApi } from "@jellyfin/sdk/lib/utils/api/system-api";
 import { getAuthenticationApi } from "@jellyfin/sdk/lib/utils/api/authentication-api";
+import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 
 const APP_NAME = "JellyPlayerr";
 const APP_VERSION = "0.1.0";
@@ -57,7 +58,7 @@ export async function checkServerReachable(
   try {
     const response = await getSystemApi(api).getPublicSystemInfo({
       signal: AbortSignal.timeout(8000),
-    } as any);
+    });
     const info = response.data;
     if (!info || typeof info.Version !== "string") {
       throw new ServerUnreachableError("That URL did not respond like a Jellyfin server.");
@@ -95,9 +96,9 @@ export async function authenticate(
       throw new InvalidCredentialsError();
     }
     return { api, userId, accessToken };
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof InvalidCredentialsError) throw err;
-    const status = err?.response?.status;
+    const status = (err as { response?: { status?: number } } | null)?.response?.status;
     if (status === 401 || status === 400) {
       throw new InvalidCredentialsError();
     }
@@ -108,4 +109,19 @@ export async function authenticate(
 /** Builds an authenticated Api instance from a stored server + token. */
 export function createAuthenticatedApi(serverUrl: string, accessToken: string): Api {
   return jellyfin.createApi(serverUrl, accessToken);
+}
+
+/**
+ * Revokes the access token server-side (`POST /Sessions/Logout`) so it
+ * stops working and the device drops off the server's session list —
+ * deleting it from the keychain alone leaves it valid forever. Best-effort:
+ * a short timeout and swallowed errors, so an unreachable server never
+ * blocks logging out locally.
+ */
+export async function revokeSession(api: Api): Promise<void> {
+  try {
+    await getSessionApi(api).reportSessionEnded({ timeout: 5000 });
+  } catch {
+    // Server down or token already invalid — nothing left to revoke.
+  }
 }

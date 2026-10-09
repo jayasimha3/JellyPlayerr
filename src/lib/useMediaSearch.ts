@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { searchLibraryItems } from "./library";
-import { useSeerrConnection } from "./useSeerrConnection";
+import { useArrConnection } from "./useArrConnection";
 import {
   search as seerrSearch,
   SeerrMediaStatus,
@@ -55,7 +55,7 @@ function tmdbIdsOf(items: BaseItemDto[]): Set<string> {
  * query are dropped rather than racing onto the screen).
  */
 export function useMediaSearch(api: Api | undefined, userId: string | undefined, query: string): MediaSearchResult {
-  const { connection: seerr, loading: seerrLoading } = useSeerrConnection();
+  const { connection: seerr, loading: seerrLoading } = useArrConnection("seerr");
   const [result, setResult] = useState<MediaSearchResult>(EMPTY_RESULT);
   const requestIdRef = useRef(0);
 

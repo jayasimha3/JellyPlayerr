@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import HeroBanner from "../components/HeroBanner";
+import HeroBanner, { getHeroBackdropUrl } from "../components/HeroBanner";
+import PageReveal from "../components/ui/PageReveal";
 import ShelfRow from "../components/ShelfRow";
 import ComingUpStrip from "../components/home/ComingUpStrip";
 import RecentActivityPanel from "../components/home/RecentActivityPanel";
@@ -46,17 +47,20 @@ export default function HomeScreen() {
 
   if (!session) return null;
 
+  if (error) return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
+
   return (
-    <>
-      {error && <p className="px-8 pt-6 text-sm text-danger">{error}</p>}
-      {!shelves && !error && <p className="px-8 pt-6 text-text-muted">Loading your library…</p>}
+    <PageReveal
+      ready={shelves !== null}
+      heroImage={shelves ? getHeroBackdropUrl(session.api, shelves.resume, shelves.nextUp, shelves.latest) : undefined}
+    >
       {shelves && (
         <div className="flex min-w-0 flex-col gap-10 pb-8">
           <HeroBanner api={session.api} resume={shelves.resume} nextUp={shelves.nextUp} latest={shelves.latest} />
           <div className="flex min-w-0 flex-col gap-10 px-8">
             <ShelfRow title="Next Up" api={session.api} items={shelves.nextUp} aspect="wide" />
             {arrActivity.days && arrActivity.recent && (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
-              <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
+              <div className="page-reveal flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
                 <div className="min-w-0 flex-[1.7]">
                   <ComingUpStrip days={arrActivity.days} />
                 </div>
@@ -72,6 +76,6 @@ export default function HomeScreen() {
           </div>
         </div>
       )}
-    </>
+    </PageReveal>
   );
 }

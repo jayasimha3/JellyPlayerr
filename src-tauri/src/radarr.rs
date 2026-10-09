@@ -7,137 +7,41 @@
 //! one file per movie instead of per-season/per-episode, so there's no
 //! equivalent of sonarr.rs's season/episode sections.
 
+use std::time::Duration;
+
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const USER_AGENT: &str = "JellyPlayerr";
+use crate::arr_api::{ArrService, DEFAULT_TIMEOUT};
 
-/// Mirrors SonarrApiError (see sonarr.rs) so the frontend can branch on
-/// `kind` the same way for both integrations.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "message")]
-pub enum RadarrApiError {
-    Unreachable(String),
-    Unauthorized(String),
-    NotFound(String),
-    Other(String),
-}
+pub type RadarrApiError = crate::arr_api::ArrApiError;
 
-impl std::fmt::Display for RadarrApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RadarrApiError::Unreachable(m)
-            | RadarrApiError::Unauthorized(m)
-            | RadarrApiError::NotFound(m)
-            | RadarrApiError::Other(m) => write!(f, "{m}"),
-        }
-    }
-}
+const RADARR: ArrService = ArrService { name: "Radarr", api_prefix: "/api/v3" };
 
-impl From<RadarrApiError> for String {
-    fn from(e: RadarrApiError) -> String {
-        serde_json::to_string(&e).unwrap_or_else(|_| e.to_string())
-    }
-}
-
-fn client() -> Result<reqwest::Client, RadarrApiError> {
-    client_with_timeout(std::time::Duration::from_secs(15))
-}
-
-/// Same rationale as sonarr.rs's search_client: interactive search fans out
-/// to every configured indexer live and routinely takes well past the
+/// Same rationale as sonarr.rs's SEARCH_TIMEOUT: interactive search fans
+/// out to every configured indexer live and routinely takes well past the
 /// plain timeout.
-fn search_client() -> Result<reqwest::Client, RadarrApiError> {
-    client_with_timeout(std::time::Duration::from_secs(120))
-}
-
-fn client_with_timeout(timeout: std::time::Duration) -> Result<reqwest::Client, RadarrApiError> {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(timeout)
-        .build()
-        .map_err(|e| RadarrApiError::Other(format!("could not build HTTP client: {e}")))
-}
-
-fn normalize_base_url(base_url: &str) -> String {
-    base_url.trim().trim_end_matches('/').to_string()
-}
-
-/// Shared request helper, identical in shape to sonarr.rs's `request`.
-async fn request(
-    http_client: fn() -> Result<reqwest::Client, RadarrApiError>,
-    method: reqwest::Method,
-    base_url: &str,
-    api_key: &str,
-    path: &str,
-    query: &[(&str, String)],
-    body: Option<Value>,
-) -> Result<Value, RadarrApiError> {
-    let url = format!("{}/api/v3{}", normalize_base_url(base_url), path);
-    let client = http_client()?;
-    let mut req = client
-        .request(method, &url)
-        .header("X-Api-Key", api_key)
-        .query(query);
-    if let Some(b) = &body {
-        req = req.json(b);
-    }
-
-    let response = req.send().await.map_err(|e| {
-        if e.is_timeout() || e.is_connect() {
-            RadarrApiError::Unreachable(
-                "Could not reach Radarr. Check the URL and your network connection.".into(),
-            )
-        } else {
-            RadarrApiError::Unreachable(format!("Request to Radarr failed: {e}"))
-        }
-    })?;
-
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err(RadarrApiError::Unauthorized(
-            "Radarr rejected the API key.".into(),
-        ));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(RadarrApiError::NotFound("Not found in Radarr.".into()));
-    }
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(RadarrApiError::Other(format!(
-            "Radarr returned {status}: {text}"
-        )));
-    }
-
-    let text = response.text().await.unwrap_or_default();
-    if text.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    serde_json::from_str(&text).map_err(|e| {
-        RadarrApiError::Unreachable(format!(
-            "That URL did not respond like a Radarr server (bad JSON: {e})"
-        ))
-    })
-}
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(120);
 
 async fn get(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, RadarrApiError> {
-    request(client, reqwest::Method::GET, base_url, api_key, path, query, None).await
+    RADARR.request(DEFAULT_TIMEOUT, Method::GET, base_url, api_key, path, query, None).await
 }
 
 async fn post(base_url: &str, api_key: &str, path: &str, body: Value) -> Result<Value, RadarrApiError> {
-    request(client, reqwest::Method::POST, base_url, api_key, path, &[], Some(body)).await
+    RADARR.request(DEFAULT_TIMEOUT, Method::POST, base_url, api_key, path, &[], Some(body)).await
 }
 
 async fn put(base_url: &str, api_key: &str, path: &str, body: Value) -> Result<Value, RadarrApiError> {
-    request(client, reqwest::Method::PUT, base_url, api_key, path, &[], Some(body)).await
+    RADARR.request(DEFAULT_TIMEOUT, Method::PUT, base_url, api_key, path, &[], Some(body)).await
 }
 
 async fn delete(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, RadarrApiError> {
-    request(client, reqwest::Method::DELETE, base_url, api_key, path, query, None).await
+    RADARR.request(DEFAULT_TIMEOUT, Method::DELETE, base_url, api_key, path, query, None).await
 }
 
 async fn get_long(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, RadarrApiError> {
-    request(search_client, reqwest::Method::GET, base_url, api_key, path, query, None).await
+    RADARR.request(SEARCH_TIMEOUT, Method::GET, base_url, api_key, path, query, None).await
 }
 
 // --- System / connectivity ---
@@ -176,9 +80,17 @@ pub async fn radarr_get_health(base_url: String, api_key: String) -> Result<Valu
 
 // --- Movies ---
 
+/// `tmdb_id` narrows the list server-side (Radarr's own `?tmdbId=` filter,
+/// still an array of 0 or 1) — used to match a single title without
+/// downloading the whole library.
 #[tauri::command]
-pub async fn radarr_get_movies(base_url: String, api_key: String) -> Result<Value, RadarrApiError> {
-    get(&base_url, &api_key, "/movie", &[]).await
+pub async fn radarr_get_movies(
+    base_url: String,
+    api_key: String,
+    tmdb_id: Option<i64>,
+) -> Result<Value, RadarrApiError> {
+    let query: Vec<(&str, String)> = tmdb_id.map(|id| ("tmdbId", id.to_string())).into_iter().collect();
+    get(&base_url, &api_key, "/movie", &query).await
 }
 
 #[tauri::command]

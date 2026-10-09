@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import DeleteMediaModal from "../components/search/DeleteMediaModal";
 import Button from "../components/ui/Button";
-import { useSeerrConnection } from "../lib/useSeerrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   approveRequest,
   declineRequest,
@@ -21,6 +21,7 @@ import {
   type SeerrRequestFilter,
   type SeerrTvDetail,
 } from "../lib/seerr";
+import FadeImage from "../components/ui/FadeImage";
 
 type TypeFilter = "all" | "movie" | "tv";
 
@@ -164,7 +165,7 @@ function RequestRow({
     <div className="flex items-center gap-3.5 border-t border-border px-4 py-3 first:border-t-0">
       <Link to={detailHref} className="flex-shrink-0">
         {title?.posterUrl ? (
-          <img src={title.posterUrl} alt="" className="h-[54px] w-9 rounded-md object-cover" />
+          <FadeImage src={title.posterUrl} alt="" className="h-[54px] w-9 rounded-md bg-surface-raised object-cover" />
         ) : (
           <div className="flex h-[54px] w-9 items-center justify-center rounded-md bg-surface-raised text-[9px] text-text-faint">
             {request.type === "tv" ? "TV" : "MOV"}
@@ -283,7 +284,7 @@ function RequestRow({
 
 /** Seerr's "what has been requested, and what's its status" view — a flat, filterable list of every request, mirroring Seerr's own webui's Requests page. Reachable from its own rail tab, gated on Seerr being configured (see AppShell). */
 export default function RequestsScreen() {
-  const { connection, loading: connectionLoading } = useSeerrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("seerr");
   const [filter, setFilter] = useState<UiFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");

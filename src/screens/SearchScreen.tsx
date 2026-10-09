@@ -6,7 +6,7 @@ import SeerrResultCard from "../components/search/SeerrResultCard";
 import { useAuth } from "../lib/AuthContext";
 import { BaseItemKind, getLibraryItems } from "../lib/library";
 import { useMediaSearch } from "../lib/useMediaSearch";
-import { useSeerrConnection } from "../lib/useSeerrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 
 /**
  * Search results across the whole server for the "q" query param, plus —
@@ -20,7 +20,7 @@ export default function SearchScreen() {
   const [params] = useSearchParams();
   const query = params.get("q") ?? "";
   const { session } = useAuth();
-  const { connection: seerrConnection } = useSeerrConnection();
+  const { connection: seerrConnection } = useArrConnection("seerr");
   // Full-page Jellyfin grid stays on its own existing getLibraryItems call
   // (paged, fields tuned for MediaCard) rather than useMediaSearch's
   // smaller/debounced query — only the Seerr section below reuses

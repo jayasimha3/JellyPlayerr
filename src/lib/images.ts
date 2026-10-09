@@ -41,6 +41,20 @@ export function getImageUrl(
 }
 
 /**
+ * maxWidth for full-width hero backdrops (Home's HeroBanner, the detail
+ * page's DetailHero): the screen's physical pixel width, which is the
+ * widest the hero can ever be drawn. Wide enough that object-cover never
+ * has to upscale (and blur) it on a HiDPI display, but no wider — an
+ * uncapped request pulls the source original (often 4K, ~33 MB once
+ * decoded) even onto a 1080p screen. Jellyfin won't upscale past the
+ * source's own resolution either way.
+ */
+export function heroImageWidth(): number {
+  const dpr = window.devicePixelRatio || 1;
+  return Math.round((window.screen.width || 1920) * dpr);
+}
+
+/**
  * Best-effort backdrop URL for hero/detail headers: the item's own backdrop,
  * then its series' backdrop (episodes usually don't have their own — only
  * the series does), then falls back to Primary art as a last resort.

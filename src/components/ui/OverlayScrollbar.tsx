@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 /**
@@ -30,6 +30,7 @@ export default function OverlayScrollbar({
   wrapperClassName = "min-h-0 min-w-0 flex-1",
   as: Wrapper = "div",
   onClick,
+  resetScrollKey,
 }: {
   children: ReactNode;
   className?: string;
@@ -39,6 +40,8 @@ export default function OverlayScrollbar({
   as?: "div" | "main";
   /** Forwarded to the actual scroll container (e.g. a modal panel's stopPropagation guard against its backdrop's onClick). */
   onClick?: React.MouseEventHandler<HTMLDivElement>;
+  /** Scrolls back to the top whenever this value changes — e.g. AppShell passes the route path so each page starts at the top. */
+  resetScrollKey?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -108,6 +111,12 @@ export default function OverlayScrollbar({
       clearTimeout(hideTimer.current);
     };
   }, [recompute, flash]);
+
+  // Layout effect so the reset lands before the new content's first paint,
+  // not one frame after it.
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [resetScrollKey]);
 
   function handleThumbPointerDown(e: React.PointerEvent) {
     const el = scrollRef.current;

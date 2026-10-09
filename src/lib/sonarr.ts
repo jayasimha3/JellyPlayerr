@@ -325,6 +325,12 @@ export function getSeries(baseUrl: string, apiKey: string): Promise<SonarrSeries
   return call("sonarr_get_series", { baseUrl, apiKey });
 }
 
+/** The library series with this TVDB id, if any — filtered server-side, so it doesn't download the whole library. */
+export async function findSeriesByTvdbId(baseUrl: string, apiKey: string, tvdbId: number): Promise<SonarrSeries | undefined> {
+  const matches: SonarrSeries[] = await call("sonarr_get_series", { baseUrl, apiKey, tvdbId });
+  return matches.find((s) => s.tvdbId === tvdbId);
+}
+
 export function getSeriesDetail(baseUrl: string, apiKey: string, seriesId: number): Promise<SonarrSeries> {
   return call("sonarr_get_series_detail", { baseUrl, apiKey, seriesId });
 }

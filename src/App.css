@@ -118,6 +118,82 @@ body.player-active {
   display: none;
 }
 
+/* ---- Page transitions ----
+
+   .page-reveal: PageReveal's wrapper, faded/slid in once a screen's data
+   (and hero image) is ready. Fill mode is `backwards`, not `both`, on
+   purpose: once the animation ends no transform remains on the wrapper —
+   a lingering transform (even translateY(0)) would make it the containing
+   block for every position: fixed descendant, breaking full-window modal
+   backdrops rendered inside a screen.
+
+   .fade-image: FadeImage's opacity transition (the opacity value itself
+   comes from Tailwind's opacity-0/opacity-100). */
+@keyframes page-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-reveal {
+  animation: page-reveal 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+.fade-image {
+  transition: opacity 280ms ease-out;
+}
+
+/* AppShell's loading bar along the top of the content column. Invisible
+   for its first 250ms (the delayed fade-in) so loads faster than that
+   never flash it; after that an accent sliver sweeps across it. */
+@keyframes page-loading-appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes page-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+
+.page-loading-bar {
+  opacity: 0;
+  animation: page-loading-appear 200ms ease-out 250ms forwards;
+}
+
+.page-loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
+  animation: page-loading-sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-reveal {
+    animation: none;
+  }
+  .fade-image {
+    transition: none;
+  }
+  .page-loading-bar::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
 /* ---- Custom titlebar (replaces the native one — decorations: false in
    tauri.conf.json) ----
 
@@ -198,4 +274,39 @@ body.player-fullscreen .titlebar {
 .titlebar-btn-close:hover {
   background: var(--color-danger);
   color: #fff;
+}
+
+/*
+ * Wraps each card in the Sonarr/Radarr library grids so the browser skips
+ * layout/paint for off-screen cards — those grids render the whole library
+ * (often hundreds or thousands of items) with no virtualization.
+ *
+ * content-visibility implies paint containment, which would clip the card's
+ * hover scale/ring/shadow at its own edge, so the wrapper carries padding
+ * for that overflow and cancels it with an equal negative margin (the flex
+ * layout still sees exactly the card's width). The intrinsic width must
+ * match the card's real width (w-36 / sm:w-40, plus padding) exactly —
+ * otherwise flex-wrap would break rows differently for skipped cards and
+ * rows would re-wrap as they scroll into view. Height is only a scrollbar
+ * estimate until "auto" remembers each card's real rendered size.
+ */
+.arr-grid-cell {
+  --arr-grid-cell-pad: 24px;
+  padding: var(--arr-grid-cell-pad);
+  margin: calc(-1 * var(--arr-grid-cell-pad));
+  content-visibility: auto;
+  /* The padding overlaps neighboring cards (it's wider than the gap), so it
+     must not swallow their hovers/clicks — only the card itself is hittable. */
+  pointer-events: none;
+  contain-intrinsic-size: auto calc(9rem + 2 * var(--arr-grid-cell-pad)) auto calc(17.5rem + 2 * var(--arr-grid-cell-pad));
+}
+
+.arr-grid-cell > * {
+  pointer-events: auto;
+}
+
+@media (min-width: 40rem) {
+  .arr-grid-cell {
+    contain-intrinsic-size: auto calc(10rem + 2 * var(--arr-grid-cell-pad)) auto calc(18.5rem + 2 * var(--arr-grid-cell-pad));
+  }
 }

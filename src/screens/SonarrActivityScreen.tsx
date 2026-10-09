@@ -3,7 +3,7 @@ import SonarrNotConfigured from "../components/sonarr/SonarrNotConfigured";
 import QueueStatusBadge from "../components/arr/QueueStatusBadge";
 import ManualImportModal from "../components/arr/ManualImportModal";
 import Button from "../components/ui/Button";
-import { useSonarrConnection } from "../lib/useSonarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getQueue,
   removeQueueItem,
@@ -124,7 +124,7 @@ function HistoryTable({ records }: { records: SonarrHistoryRecord[] }) {
 
 /** Queue + history — Sonarr's "what's happening right now / what happened recently" view. */
 export default function SonarrActivityScreen() {
-  const { connection, loading: connectionLoading } = useSonarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("sonarr");
   const [tab, setTab] = useState<"queue" | "history">("queue");
   const [queue, setQueue] = useState<SonarrQueueItem[] | null>(null);
   const [history, setHistory] = useState<SonarrHistoryRecord[] | null>(null);

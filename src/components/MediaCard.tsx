@@ -4,6 +4,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getImageUrl } from "../lib/images";
+import FadeImage from "./ui/FadeImage";
 
 interface MediaCardProps {
   api: Api;
@@ -62,7 +63,7 @@ export default function MediaCard({ api, item, aspect = "portrait" }: MediaCardP
           className="absolute inset-0 h-full w-full"
         >
           {imageUrl ? (
-            <img src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+            <FadeImage src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full w-full items-center justify-center p-2 text-center text-xs text-text-faint">
               {item.Name}

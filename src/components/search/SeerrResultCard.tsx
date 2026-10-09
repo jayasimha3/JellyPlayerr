@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { getPosterUrl, SeerrMediaStatus, type SeerrSearchResult } from "../../lib/seerr";
+import FadeImage from "../ui/FadeImage";
 
 interface SeerrResultCardProps {
   result: SeerrSearchResult;
@@ -40,7 +41,7 @@ export default function SeerrResultCard({ result }: SeerrResultCardProps) {
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 hover:shadow-xl hover:shadow-black/40 hover:ring-accent">
         {posterUrl ? (
-          <img src={posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+          <FadeImage src={posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center p-2 text-center text-xs text-text-faint">
             {title}

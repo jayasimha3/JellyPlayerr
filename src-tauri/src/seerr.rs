@@ -10,119 +10,24 @@
 //! commands are narrower: search TMDB, fetch per-title detail (for the
 //! season picker), and file a request.
 
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const USER_AGENT: &str = "JellyPlayerr";
+use crate::arr_api::{ArrService, DEFAULT_TIMEOUT};
 
-/// Mirrors SonarrApiError/RadarrApiError so the frontend can branch on
-/// `kind` the same way for all three integrations.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "message")]
-pub enum SeerrApiError {
-    Unreachable(String),
-    Unauthorized(String),
-    NotFound(String),
-    Other(String),
-}
+pub type SeerrApiError = crate::arr_api::ArrApiError;
 
-impl std::fmt::Display for SeerrApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SeerrApiError::Unreachable(m)
-            | SeerrApiError::Unauthorized(m)
-            | SeerrApiError::NotFound(m)
-            | SeerrApiError::Other(m) => write!(f, "{m}"),
-        }
-    }
-}
-
-impl From<SeerrApiError> for String {
-    fn from(e: SeerrApiError) -> String {
-        serde_json::to_string(&e).unwrap_or_else(|_| e.to_string())
-    }
-}
-
-fn client() -> Result<reqwest::Client, SeerrApiError> {
-    client_with_timeout(std::time::Duration::from_secs(15))
-}
-
-fn client_with_timeout(timeout: std::time::Duration) -> Result<reqwest::Client, SeerrApiError> {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(timeout)
-        .build()
-        .map_err(|e| SeerrApiError::Other(format!("could not build HTTP client: {e}")))
-}
-
-fn normalize_base_url(base_url: &str) -> String {
-    base_url.trim().trim_end_matches('/').to_string()
-}
-
-/// Shared request helper, identical in shape to sonarr.rs's `request`.
 /// Seerr's REST API accepts the same `X-Api-Key` header style as
 /// Sonarr/Radarr (Settings → General → API Key).
-async fn request(
-    method: reqwest::Method,
-    base_url: &str,
-    api_key: &str,
-    path: &str,
-    query: &[(&str, String)],
-    body: Option<Value>,
-) -> Result<Value, SeerrApiError> {
-    let url = format!("{}/api/v1{}", normalize_base_url(base_url), path);
-    let client = client()?;
-    let mut req = client
-        .request(method, &url)
-        .header("X-Api-Key", api_key)
-        .query(query);
-    if let Some(b) = &body {
-        req = req.json(b);
-    }
-
-    let response = req.send().await.map_err(|e| {
-        if e.is_timeout() || e.is_connect() {
-            SeerrApiError::Unreachable(
-                "Could not reach Seerr. Check the URL and your network connection.".into(),
-            )
-        } else {
-            SeerrApiError::Unreachable(format!("Request to Seerr failed: {e}"))
-        }
-    })?;
-
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err(SeerrApiError::Unauthorized(
-            "Seerr rejected the API key.".into(),
-        ));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(SeerrApiError::NotFound("Not found in Seerr.".into()));
-    }
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(SeerrApiError::Other(format!(
-            "Seerr returned {status}: {text}"
-        )));
-    }
-
-    let text = response.text().await.unwrap_or_default();
-    if text.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    serde_json::from_str(&text).map_err(|e| {
-        SeerrApiError::Unreachable(format!(
-            "That URL did not respond like a Seerr server (bad JSON: {e})"
-        ))
-    })
-}
+const SEERR: ArrService = ArrService { name: "Seerr", api_prefix: "/api/v1" };
 
 async fn get(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, SeerrApiError> {
-    request(reqwest::Method::GET, base_url, api_key, path, query, None).await
+    SEERR.request(DEFAULT_TIMEOUT, Method::GET, base_url, api_key, path, query, None).await
 }
 
 async fn post(base_url: &str, api_key: &str, path: &str, body: Value) -> Result<Value, SeerrApiError> {
-    request(reqwest::Method::POST, base_url, api_key, path, &[], Some(body)).await
+    SEERR.request(DEFAULT_TIMEOUT, Method::POST, base_url, api_key, path, &[], Some(body)).await
 }
 
 // --- System / connectivity ---
@@ -159,7 +64,25 @@ pub async fn seerr_search(
     api_key: String,
     query: String,
 ) -> Result<Value, SeerrApiError> {
-    get(&base_url, &api_key, "/search", &[("query", query)]).await
+    // Not passed via `.query()`: reqwest form-encodes spaces as `+`, and
+    // Seerr's OpenAPI validator rejects any reserved character (`+`
+    // included) in this param with a 400 — so every multi-word search
+    // failed. Percent-encode it ourselves, the way Seerr's own UI does.
+    let path = format!("/search?query={}", percent_encode_component(&query));
+    get(&base_url, &api_key, &path, &[]).await
+}
+
+/// Strict RFC 3986 component encoding: everything but unreserved
+/// characters becomes `%XX` (spaces → `%20`, never `+`).
+fn percent_encode_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 // --- Detail (for the TV season picker) ---
@@ -390,37 +313,7 @@ pub async fn seerr_retry_request(
 /// response, just against different paths. `path` already includes
 /// anything past `/api/v1` (id segments, query string).
 async fn delete_no_body(base_url: &str, api_key: &str, path: &str) -> Result<(), SeerrApiError> {
-    let url = format!("{}/api/v1{path}", normalize_base_url(base_url));
-    let client = client()?;
-    let response = client
-        .delete(&url)
-        .header("X-Api-Key", api_key)
-        .send()
-        .await
-        .map_err(|e| {
-            if e.is_timeout() || e.is_connect() {
-                SeerrApiError::Unreachable(
-                    "Could not reach Seerr. Check the URL and your network connection.".into(),
-                )
-            } else {
-                SeerrApiError::Unreachable(format!("Request to Seerr failed: {e}"))
-            }
-        })?;
-
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err(SeerrApiError::Unauthorized("Seerr rejected the API key.".into()));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(SeerrApiError::NotFound("Not found in Seerr.".into()));
-    }
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(SeerrApiError::Other(format!(
-            "Seerr returned {status}: {text}"
-        )));
-    }
-    Ok(())
+    SEERR.request_no_body(DEFAULT_TIMEOUT, Method::DELETE, base_url, api_key, path).await
 }
 
 /// Deletes the request record itself (Seerr's own "Delete Request" — not to

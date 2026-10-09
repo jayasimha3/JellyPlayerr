@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   init,
   destroy,
@@ -9,7 +8,6 @@ import {
   getProperty,
   observeProperties,
   listenEvents,
-  setVideoMarginRatio,
   type MpvConfig,
   type MpvObservableProperty,
 } from "tauri-plugin-libmpv-api";
@@ -24,7 +22,6 @@ import {
   ticksToSeconds,
   buildExternalSubtitleUrl,
   QUALITY_OPTIONS,
-  PLAYBACK_SPEED_OPTIONS,
   type MediaSourceInfo,
   PlayMethod,
 } from "../lib/playback";
@@ -49,6 +46,13 @@ import { setPlaybackProgress, clearPlaybackProgress } from "../lib/taskbar";
 import { SubtitleDeliveryMethod } from "@jellyfin/sdk/lib/generated-client/models/subtitle-delivery-method";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
+import { PlayerScrubRow, createTimePosStore } from "../components/player/PlayerScrubRow";
+import PlayerTrackMenu, { type PlayerMenu } from "../components/player/PlayerTrackMenu";
+import PlayerTransportRow from "../components/player/PlayerTransportRow";
+import PlayerVolumeIndicator from "../components/player/PlayerVolumeIndicator";
+import { useMpvVideoRect } from "../components/player/useMpvVideoRect";
+import { useWindowFullscreen } from "../components/player/useWindowFullscreen";
+import { listenForFileLoaded, teardownPlayer } from "../lib/mpvPlayer";
 import "./PlayerScreen.css";
 
 const OBSERVED = [
@@ -67,49 +71,6 @@ const PROGRESS_REPORT_INTERVAL_MS = 10_000;
 // half of a double-click before pausing, so a double-click doesn't also
 // pause+unpause playback underneath.
 const CLICK_TO_PAUSE_DELAY_MS = 220;
-
-/**
- * Ordered teardown: stop mpv, then leave fullscreen. Sequential on purpose
- * — an earlier version raced setFullscreen(false) against destroy() (both
- * touch the main window, which mpv renders into) and reproducibly crashed
- * the app natively.
- */
-async function teardownPlayer(exitFullscreen: boolean) {
-  await destroy().catch(() => {});
-  if (exitFullscreen) {
-    await getCurrentWindow().setFullscreen(false).catch(() => {});
-  }
-}
-
-/**
- * Resolves once mpv's own "file-loaded" event fires for the file just
- * queued with loadfile (i.e. mpv has actually demuxed it and knows its
- * track list) — or on "end-file" with an error, or after a generous
- * timeout, whichever comes first, so a stream type/situation that never
- * fires either event can't hang playback forever. loadfile's own promise
- * only covers the IPC call being accepted, not mpv finishing the open, so
- * callers that need the track list to exist (sid/aid) must wait on this
- * first — see its call site for the "error accessing property" failure
- * this exists to avoid.
- */
-async function waitForFileLoaded(timeoutMs = 8000): Promise<void> {
-  return new Promise((resolve) => {
-    let unlisten: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unlisten?.();
-      resolve();
-    }, timeoutMs);
-    listenEvents((event) => {
-      if (event.event === "file-loaded" || (event.event === "end-file" && event.reason === "error")) {
-        clearTimeout(timer);
-        unlisten?.();
-        resolve();
-      }
-    }).then((fn) => {
-      unlisten = fn;
-    });
-  });
-}
 
 /**
  * Playback screen: embeds mpv and drives it from a resolved Jellyfin
@@ -150,25 +111,15 @@ export default function PlayerScreen() {
   const [status, setStatus] = useState<"loading" | "playing" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [paused, setPaused] = useState(true);
-  const [timePos, setTimePos] = useState(0);
+  // Playback position lives in an external store rather than state, so the
+  // per-frame time-pos ticks re-render only the scrubber row and "Ends at"
+  // label subscribed to it, not this whole screen.
+  const [timePosStore] = useState(createTimePosStore);
   const [duration, setDuration] = useState(0);
   const [controlsVisible, setControlsVisible] = useState(true);
-  // While the user is actively dragging the scrubber thumb, holds the
-  // in-progress value so the input stays responsive to pointer movement
-  // without mpv's own time-pos observer yanking it back to the (lagging)
-  // real playback position on every tick — and so the real seek command
-  // only fires once, on release, instead of on every intermediate value a
-  // dragged <input type="range"> reports (which is most of them), which is
-  // what caused the stutter: each one is a real mpv seek that interrupts
-  // whatever the previous one was still doing.
-  const [scrubValue, setScrubValue] = useState<number | null>(null);
-  // Seconds under the pointer while hovering the scrubber (not dragging —
-  // that's scrubValue), purely for the hover-time tooltip. Null when the
-  // pointer isn't over the track.
-  const [hoverSeconds, setHoverSeconds] = useState<number | null>(null);
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
-  const [activeMenu, setActiveMenu] = useState<"audio" | "subtitles" | "info" | null>(null);
+  const [activeMenu, setActiveMenu] = useState<PlayerMenu | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   // Mirrors playbackSpeed for the init effect, which sets it as an mpv
   // initialOption (so it survives a quality/track reload) without wanting
@@ -181,13 +132,17 @@ export default function PlayerScreen() {
   // mpv can fall back from hardware to software decoding mid-file, so a
   // value read once at load could go stale.
   const [hwdecCurrent, setHwdecCurrent] = useState<string | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const { isFullscreen, isFullscreenRef, toggleFullscreen } = useWindowFullscreen();
   // Intro/Outro segments for the current item (Jellyfin's built-in Media
   // Segments feature — see lib/mediaSegments.ts), and whichever one
-  // currently contains timePos, if any. Empty/null whenever the feature is
+  // currently contains the playback position, if any. Empty/null whenever the feature is
   // off or the server has no segment provider installed.
   const [segments, setSegments] = useState<MediaSegmentDto[]>([]);
   const [activeSegment, setActiveSegment] = useState<MediaSegmentDto | null>(null);
+  // Mirrors activeSegment / videoStarted for the time-pos observer, so it
+  // only calls their setters on an actual change rather than every tick.
+  const activeSegmentRef = useRef<MediaSegmentDto | null>(null);
+  const videoStartedRef = useRef(false);
   // User-dismissed this specific segment (by Id) for the current item —
   // e.g. clicked the skip button already, or closed it — so it doesn't pop
   // back up for the remainder of that same segment's range after a seek
@@ -203,11 +158,12 @@ export default function PlayerScreen() {
   // True once mpv reports video actually flowing for the current load —
   // only drives the "Loading…" message now, not any transparency.
   const [videoStarted, setVideoStarted] = useState(false);
-  // Mirrors isFullscreen for the unmount cleanup, which can't read state.
-  const isFullscreenRef = useRef(false);
-  // Serializes fullscreen toggles so a held/rapid F key or a double-click
-  // landing mid-transition can't queue overlapping window resizes.
-  const fullscreenBusyRef = useRef(false);
+  useEffect(() => {
+    activeSegmentRef.current = activeSegment;
+  }, [activeSegment]);
+  useEffect(() => {
+    videoStartedRef.current = videoStarted;
+  }, [videoStarted]);
   // Set once handleClose has run the teardown, so the unmount cleanup
   // doesn't repeat it.
   const tornDownRef = useRef(false);
@@ -263,46 +219,66 @@ export default function PlayerScreen() {
   useEffect(() => {
     if (!session || !itemId) return;
     let cancelled = false;
+    // Held so cleanup can release a pending file-loaded wait immediately.
+    let fileLoadedListener: { dispose: () => void } | undefined;
 
     (async () => {
       try {
         setStatus("loading");
         setVideoStarted(false);
-        // Only fetched once per mount, not re-fetched on a track-switch
-        // reload — the ref already holds the last-read value by then.
-        if (reloadToken === 0) {
-          settingsRef.current = await getSettings().catch(() => DEFAULT_SETTINGS);
-          userConfigRef.current = await getUserConfiguration(session.api, session.userId).catch(() => ({}));
-        }
-        const detail = await getItemDetail(session.api, session.userId, itemId);
-        if (cancelled) return;
-        setItem(detail);
-
-        // Not re-fetched on a track-switch reload (reloadToken > 0) — same
-        // item, same segments. Gated on the setting so it's skipped
-        // entirely when the feature is off.
-        if (reloadToken === 0) {
-          dismissedSegmentIdRef.current = null;
-          setActiveSegment(null);
-          if (settingsRef.current.skip_intro_outro) {
-            setSegments(await getIntroOutroSegments(session.api, itemId));
-          } else {
-            console.log("[mediaSegments] skip_intro_outro setting is off — not fetching segments");
-            setSegments([]);
-          }
-        }
+        // Settings, user config, and segments are only fetched once per
+        // mount, not re-fetched on a track-switch reload (reloadToken > 0) —
+        // the refs already hold the last-read values by then, and it's the
+        // same item with the same segments. Everything that doesn't depend
+        // on another result runs in parallel: only resolvePlayback has to
+        // wait (on the item detail, for the resume position), so a cold
+        // start pays one round trip before it instead of four in series.
+        const firstLoad = reloadToken === 0;
+        const settingsPromise = firstLoad
+          ? getSettings().catch(() => DEFAULT_SETTINGS)
+          : Promise.resolve(settingsRef.current);
+        const userConfigPromise = firstLoad
+          ? getUserConfiguration(session.api, session.userId).catch((): UserConfiguration => ({}))
+          : Promise.resolve(userConfigRef.current);
+        // Gated on the setting so it's skipped entirely when the feature is
+        // off. getIntroOutroSegments never rejects (it logs and returns []).
+        const segmentsPromise = firstLoad
+          ? settingsPromise.then((s) => {
+              if (s.skip_intro_outro) return getIntroOutroSegments(session.api, itemId);
+              console.log("[mediaSegments] skip_intro_outro setting is off — not fetching segments");
+              return [];
+            })
+          : null;
+        const detailPromise = getItemDetail(session.api, session.userId, itemId);
 
         const pending = pendingStreamSelectionRef.current;
-        const resumeTicks =
-          reloadToken > 0 ? secondsToTicks(latestPositionRef.current) : detail.UserData?.PlaybackPositionTicks;
+        const resolvedPromise = detailPromise.then((detail) =>
+          resolvePlayback(session.api, session.userId, itemId, {
+            startTimeTicks: firstLoad
+              ? detail.UserData?.PlaybackPositionTicks
+              : secondsToTicks(latestPositionRef.current),
+            audioStreamIndex: pending.audioStreamIndex,
+            subtitleStreamIndex: pending.subtitleStreamIndex,
+            maxStreamingBitrate: pending.maxStreamingBitrate,
+          }),
+        );
 
-        const resolved = await resolvePlayback(session.api, session.userId, itemId, {
-          startTimeTicks: resumeTicks,
-          audioStreamIndex: pending.audioStreamIndex,
-          subtitleStreamIndex: pending.subtitleStreamIndex,
-          maxStreamingBitrate: pending.maxStreamingBitrate,
-        });
+        const [loadedSettings, loadedUserConfig, detail, loadedSegments, resolved] = await Promise.all([
+          settingsPromise,
+          userConfigPromise,
+          detailPromise,
+          segmentsPromise,
+          resolvedPromise,
+        ]);
         if (cancelled) return;
+        settingsRef.current = loadedSettings;
+        userConfigRef.current = loadedUserConfig;
+        setItem(detail);
+        if (loadedSegments) {
+          dismissedSegmentIdRef.current = null;
+          setActiveSegment(null);
+          setSegments(loadedSegments);
+        }
         setMediaSource(resolved.mediaSource);
         const map = buildTrackMap(resolved.mediaSource);
         setTrackMap(map);
@@ -353,20 +329,34 @@ export default function PlayerScreen() {
           },
           observedProperties: OBSERVED,
         };
-        await init(config);
-        if (cancelled) {
-          await destroy().catch(() => {});
-          return;
-        }
-        await command("loadfile", [resolved.streamUrl]);
-
         // loadfile only enqueues the open — mpv demuxes the file and builds
         // its track list asynchronously after that, surfaced via the
         // "file-loaded" event. Wait for it (with a generous timeout as a
         // backstop, in case this mpv build/situation never fires it for
         // some stream type) before touching track selection at all, since
-        // the track list doesn't exist yet otherwise.
-        await waitForFileLoaded();
+        // the track list doesn't exist yet otherwise. Subscribed before
+        // init() — see listenForFileLoaded for why it can't go between
+        // init() and loadfile.
+        const fileLoaded = await listenForFileLoaded();
+        fileLoadedListener = fileLoaded;
+        if (cancelled) {
+          fileLoaded.dispose();
+          return;
+        }
+        try {
+          await init(config);
+          if (cancelled) {
+            await destroy().catch(() => {});
+            return;
+          }
+          await command("loadfile", [resolved.streamUrl]);
+          await fileLoaded.wait();
+        } finally {
+          fileLoaded.dispose();
+        }
+        // Superseded (unmount or track-switch reload) while waiting — the
+        // next run owns mpv now, so don't drive its tracks or status.
+        if (cancelled) return;
 
         // mpv auto-selects a subtitle track on its own once loadfile demuxes
         // the file (its own --sid=auto heuristic, keyed off the container's
@@ -424,16 +414,17 @@ export default function PlayerScreen() {
 
     return () => {
       cancelled = true;
+      fileLoadedListener?.dispose();
     };
     // Intentionally excludes most state — this effect's job is the initial
     // resolve+load, re-run only when the item changes or a track switch
     // forces a reload (reloadToken), never on routine playback state updates.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, itemId, reloadToken]);
 
   // Observe mpv state once initialized.
   useEffect(() => {
     if (status !== "playing") return;
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
     let unlistenEvents: (() => void) | undefined;
 
@@ -450,6 +441,7 @@ export default function PlayerScreen() {
         getProperty("volume", "double").catch(() => null),
         getProperty("mute", "flag").catch(() => null),
       ]);
+      if (cancelled) return;
       if (initialPause != null) setPaused(initialPause);
       if (initialDuration != null) {
         setDuration(initialDuration);
@@ -465,11 +457,13 @@ export default function PlayerScreen() {
             break;
           case "time-pos": {
             const pos = data ?? 0;
-            setTimePos(pos);
+            // time-pos goes unavailable (null) mid-seek — don't publish
+            // that as 0:00, or the scrubber flashes back to the start.
+            if (data != null) timePosStore.set(pos);
             latestPositionRef.current = pos;
             // Backstop for the events below, so the loading message can't
             // get stuck if neither fires for some stream type.
-            setVideoStarted(true);
+            if (!videoStartedRef.current) setVideoStarted(true);
             // Taskbar progress strip, throttled to ~1/sec — time-pos fires
             // far more often than that.
             const now = Date.now();
@@ -503,7 +497,7 @@ export default function PlayerScreen() {
                 console.log(`[mediaSegments] left segment range at ${pos.toFixed(1)}s — hiding skip button`);
               }
             }
-            setActiveSegment(nextActiveSegment);
+            if (nextActiveSegment !== activeSegmentRef.current) setActiveSegment(nextActiveSegment);
             if (!startReportedRef.current && session && itemId && playSessionId) {
               startReportedRef.current = true;
               reportPlaybackStart(
@@ -529,6 +523,12 @@ export default function PlayerScreen() {
             break;
         }
       });
+      // Each await below can resolve after cleanup already ran (with
+      // nothing yet to unlisten) — drop the just-registered listener then.
+      if (cancelled) {
+        unlisten();
+        return;
+      }
 
       unlistenEvents = await listenEvents((event) => {
         if (event.event === "end-file" && event.reason === "error") {
@@ -539,13 +539,15 @@ export default function PlayerScreen() {
           setVideoStarted(true);
         }
       });
-    })();
+      if (cancelled) unlistenEvents();
+    })().catch((e) => console.error("[player] mpv observer setup failed", e));
 
     return () => {
+      cancelled = true;
       unlisten?.();
       unlistenEvents?.();
     };
-  }, [status, session, itemId, playSessionId, playMethod, mediaSource, segments]);
+  }, [status, session, itemId, playSessionId, playMethod, mediaSource, segments, timePosStore]);
 
   // Seek to the resume position once mpv has actually loaded the file
   // (duration becomes known) — loadfile's own start-time isn't used here
@@ -614,68 +616,23 @@ export default function PlayerScreen() {
   }, []);
 
   // Keep mpv's visible video region matched to the full-bleed stage div.
-  //
-  // mpv is embedded directly into the main window's own HWND (tauri-plugin-
-  // libmpv's `wid` mode — see its desktop.rs), and resizes its render
-  // surface via its own internal win32 WM_SIZE handling, entirely outside
-  // this app's or the plugin's control. That internal handling has a known
-  // class of bug (upstream mpv's w32_common.c) where it caches a stale
-  // client rect across the *first* WM_SIZE delivered right after the
-  // embedded surface was just created — i.e. exactly "maximize right after
-  // loading a video" — so the video briefly renders at the old size until a
-  // second resize (minimize, then maximize again) gives mpv a WM_SIZE against
-  // an already-settled cache. Re-sending the current margin ratio shortly
-  // after detecting a maximize transition is a deliberate extra nudge that
-  // mimics that second resize, without needing a real one from the user.
-  useEffect(() => {
-    const el = videoRectRef.current;
-    if (!el || status !== "playing") return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      setVideoMarginRatio({
-        left: rect.left / window.innerWidth,
-        right: 1 - rect.right / window.innerWidth,
-        top: rect.top / window.innerHeight,
-        bottom: 1 - rect.bottom / window.innerHeight,
-      }).catch(() => {});
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    update();
+  useMpvVideoRect(videoRectRef, status === "playing");
 
-    const win = getCurrentWindow();
-    let cancelled = false;
-    let wasMaximized = false;
-    let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
-    win.isMaximized().then((m) => {
-      wasMaximized = m;
-    }).catch(() => {});
-    const onResized = () => {
-      win
-        .isMaximized()
-        .then((isMaximized) => {
-          if (cancelled) return;
-          if (isMaximized && !wasMaximized) {
-            clearTimeout(nudgeTimer);
-            nudgeTimer = setTimeout(update, 120);
-          }
-          wasMaximized = isMaximized;
-        })
-        .catch(() => {});
-    };
-    let unlistenResized: (() => void) | undefined;
-    win.onResized(onResized).then((fn) => {
-      if (cancelled) fn();
-      else unlistenResized = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      clearTimeout(nudgeTimer);
-      unlistenResized?.();
-      observer.disconnect();
-    };
-  }, [status]);
+  // Reports the session stopped at the latest position, if it was ever
+  // reported started. Read through a ref (refreshed every render) so the
+  // empty-deps unmount cleanup below sees the current session too, not just
+  // handleClose.
+  const reportStoppedRef = useRef<() => Promise<void>>(async () => {});
+  reportStoppedRef.current = async () => {
+    if (!session || !itemId || !playSessionId || !startReportedRef.current) return;
+    await reportPlaybackStopped(
+      session.api,
+      itemId,
+      mediaSource?.Id,
+      playSessionId,
+      secondsToTicks(latestPositionRef.current),
+    ).catch(() => {});
+  };
 
   const handleClose = useCallback(async () => {
     // Page back to opaque first — a synchronous state update, so the
@@ -685,19 +642,11 @@ export default function PlayerScreen() {
     setClosing(true);
     tornDownRef.current = true;
 
-    if (session && itemId && playSessionId && startReportedRef.current) {
-      await reportPlaybackStopped(
-        session.api,
-        itemId,
-        mediaSource?.Id,
-        playSessionId,
-        secondsToTicks(latestPositionRef.current),
-      ).catch(() => {});
-    }
+    await reportStoppedRef.current();
     await teardownPlayer(isFullscreenRef.current);
     const returnTo = searchParams.get("returnTo");
     navigate(returnTo || (itemId ? `/item/${itemId}` : "/"), { replace: true });
-  }, [session, itemId, playSessionId, mediaSource, navigate, searchParams]);
+  }, [itemId, navigate, searchParams, isFullscreenRef]);
 
   // Tear everything down if the screen unmounts any way other than
   // handleClose (e.g. the mouse's back button navigating away).
@@ -706,37 +655,18 @@ export default function PlayerScreen() {
       if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
       if (volumeIndicatorTimerRef.current) clearTimeout(volumeIndicatorTimerRef.current);
       if (!tornDownRef.current) {
+        // Fire-and-forget: the request still completes after unmount, and
+        // without it Jellyfin keeps the session "playing" and the resume
+        // point only reflects the last periodic progress report.
+        void reportStoppedRef.current();
+        // Deliberately the value at unmount time, not at mount — it's a
+        // plain state mirror, not a DOM ref, so the lint's warning about
+        // .current changing before cleanup is exactly the point here.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
         teardownPlayer(isFullscreenRef.current);
       }
     };
-  }, []);
-
-  // Track real window fullscreen state, not just our own toggles, so the
-  // titlebar and the button icon stay right however fullscreen changes.
-  useEffect(() => {
-    const win = getCurrentWindow();
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    const sync = () => {
-      win
-        .isFullscreen()
-        .then((fullscreen) => {
-          if (cancelled) return;
-          isFullscreenRef.current = fullscreen;
-          setIsFullscreen(fullscreen);
-        })
-        .catch(() => {});
-    };
-    sync();
-    win.onResized(sync).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
+  }, [isFullscreenRef]);
 
   // Keyboard shortcuts: F fullscreen, Space/K play-pause, Left/Right seek
   // ±10s (same step as the skip buttons), Up/Down volume ±5, M mute, Esc
@@ -839,7 +769,6 @@ export default function PlayerScreen() {
   // reload), then let them auto-hide like any mouse movement would.
   useEffect(() => {
     if (videoStarted) showControlsTemporarily();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoStarted]);
 
   function showControlsTemporarily() {
@@ -881,27 +810,6 @@ export default function PlayerScreen() {
 
   async function toggleMute() {
     await setProperty("mute", !muted);
-  }
-
-  // Only ever called from user input (button, F/Esc, double-click) or the
-  // ordered teardown — never raced against mpv init/destroy. The undecorated
-  // window's fullscreen-while-maximized bug is fixed natively (see the
-  // WM_NCCALCSIZE hook in src-tauri/src/fullscreen_fix.rs), so a plain
-  // setFullscreen is all this needs.
-  async function toggleFullscreen() {
-    if (fullscreenBusyRef.current) return;
-    fullscreenBusyRef.current = true;
-    try {
-      const win = getCurrentWindow();
-      const next = !(await win.isFullscreen());
-      await win.setFullscreen(next);
-      isFullscreenRef.current = next;
-      setIsFullscreen(next);
-    } catch {
-      // Window API failure — leave state as the resize listener reports it.
-    } finally {
-      fullscreenBusyRef.current = false;
-    }
   }
 
   // Single click toggles pause, double-click toggles fullscreen (see
@@ -1019,22 +927,24 @@ export default function PlayerScreen() {
     setSelectedSubtitleIndex(index);
   }
 
+  // Chapter start times in seconds, for tick marks on the scrubber — skips
+  // the chapter at (or essentially at) 0:00, since a mark there would sit
+  // right under the thumb's resting position and add nothing. Memoized so
+  // the memo'd PlayerScrubRow doesn't re-render for a fresh array.
+  const chapterMarks = useMemo(
+    () =>
+      (item?.Chapters ?? [])
+        .map((c) => ticksToSeconds(c.StartPositionTicks ?? 0))
+        .filter((seconds) => seconds > 0.5),
+    [item],
+  );
+
   if (!session) return null;
 
   const seriesLabel = item?.Type === BaseItemKind.Episode ? item.SeriesName : undefined;
   const tag = item?.Type === BaseItemKind.Episode ? episodeTag(item) : undefined;
   const displayTitle =
     item?.Type === BaseItemKind.Episode ? item.Name ?? seriesLabel : item?.Name;
-  // Chapter start times in seconds, for tick marks on the scrubber — skips
-  // the chapter at (or essentially at) 0:00, since a mark there would sit
-  // right under the thumb's resting position and add nothing.
-  const chapterMarks = (item?.Chapters ?? [])
-    .map((c) => ticksToSeconds(c.StartPositionTicks ?? 0))
-    .filter((seconds) => seconds > 0.5);
-  // Wall-clock time playback will reach the end, at today's rate (no
-  // allowance for pauses) — only meaningful once mpv has reported a real
-  // duration, and only shown while actually playing (frozen/misleading
-  // while paused, since the remaining-time countdown isn't advancing).
   const streamInfo =
     activeMenu === "info" && mediaSource
       ? buildStreamInfo({
@@ -1045,8 +955,6 @@ export default function PlayerScreen() {
           hwdecCurrent,
         })
       : null;
-  const endsAtLabel =
-    duration > 0 && !paused ? formatClockTime(new Date(Date.now() + (duration - timePos) * 1000)) : null;
 
   // Transparent exactly when body is (see the player-active layout effect).
   const stageClasses = [
@@ -1068,28 +976,7 @@ export default function PlayerScreen() {
         onDoubleClick={handleVideoDoubleClick}
       />
 
-      {/* Top-right volume/mute indicator — flashed briefly by the volume
-          and mute keyboard shortcuts (flashVolumeIndicator). Sits outside
-          .player-controls so it stays visible even while the regular
-          transport bar has auto-hidden after mouse idle. */}
-      {volumeIndicator && (
-        <div className="player-volume-indicator">
-          {volumeIndicator.muted || volumeIndicator.volume === 0 ? (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M11 5 6 9H2v6h4l5 4V5z" />
-              <path d="M16 9l5 5M21 9l-5 5" />
-            </svg>
-          ) : (
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M11 5 6 9H2v6h4l5 4V5z" />
-              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            </svg>
-          )}
-          <span className="player-volume-indicator-value">
-            {volumeIndicator.muted ? "Muted" : `${Math.round(volumeIndicator.volume)}%`}
-          </span>
-        </div>
-      )}
+      {volumeIndicator && <PlayerVolumeIndicator volume={volumeIndicator.volume} muted={volumeIndicator.muted} />}
 
       {/* Until mpv reports video flowing for this load (first open or a
           track-switch reload). Fades in only after a short delay (see
@@ -1157,102 +1044,19 @@ export default function PlayerScreen() {
           </div>
 
           {activeMenu && trackMap && (
-            <div
-              className={activeMenu === "info" ? "player-menu player-menu-info" : "player-menu"}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {activeMenu === "info" && streamInfo && (
-                <>
-                  <div className="player-menu-title player-info-heading">
-                    Playback info
-                    <span className={streamInfo.isTranscoding ? "player-info-method transcoding" : "player-info-method"}>
-                      {streamInfo.playMethodLabel}
-                    </span>
-                  </div>
-                  <div className="player-info-rows">
-                    {streamInfo.rows.map(([label, value]) => (
-                      <div key={label} className="player-info-row">
-                        <span className="player-info-label">{label}</span>
-                        <span className="player-info-value">{value}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Editable controls, same panel as the read-only rows
-                      above — not a separate menu, since these are settings
-                      for this playback session rather than a track pick. */}
-                  <div className="player-info-divider" />
-                  <div className="player-info-controls">
-                    <div className="player-info-control-row">
-                      <span className="player-info-label">Speed</span>
-                      <div className="player-info-pill-group">
-                        {PLAYBACK_SPEED_OPTIONS.map((speed) => (
-                          <button
-                            key={speed}
-                            className={speed === playbackSpeed ? "player-info-pill active" : "player-info-pill"}
-                            onClick={() => selectPlaybackSpeed(speed)}
-                          >
-                            {speed === 1 ? "1×" : `${speed}×`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="player-info-control-row">
-                      <span className="player-info-label">Quality</span>
-                      <select
-                        className="player-info-select"
-                        value={qualityIndex}
-                        onChange={(e) => selectQuality(Number(e.currentTarget.value))}
-                        aria-label="Quality"
-                      >
-                        {QUALITY_OPTIONS.map((option, index) => (
-                          <option key={option.label} value={index}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </>
-              )}
-              {activeMenu === "audio" && (
-                <>
-                  <div className="player-menu-title">Audio</div>
-                  {trackMap.audioOptions.length === 0 && (
-                    <div className="player-menu-empty">No audio tracks</div>
-                  )}
-                  {trackMap.audioOptions.map((t) => (
-                    <button
-                      key={t.index}
-                      className={t.index === selectedAudioIndex ? "player-menu-item active" : "player-menu-item"}
-                      onClick={() => selectAudioTrack(t.index)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </>
-              )}
-              {activeMenu === "subtitles" && (
-                <>
-                  <div className="player-menu-title">Subtitles</div>
-                  <button
-                    className={selectedSubtitleIndex === "off" ? "player-menu-item active" : "player-menu-item"}
-                    onClick={() => selectSubtitleTrack("off")}
-                  >
-                    Off
-                  </button>
-                  {trackMap.subtitleOptions.map((t) => (
-                    <button
-                      key={t.index}
-                      className={t.index === selectedSubtitleIndex ? "player-menu-item active" : "player-menu-item"}
-                      onClick={() => selectSubtitleTrack(t.index)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
+            <PlayerTrackMenu
+              activeMenu={activeMenu}
+              trackMap={trackMap}
+              streamInfo={streamInfo}
+              playbackSpeed={playbackSpeed}
+              qualityIndex={qualityIndex}
+              selectedAudioIndex={selectedAudioIndex}
+              selectedSubtitleIndex={selectedSubtitleIndex}
+              onSelectSpeed={selectPlaybackSpeed}
+              onSelectQuality={selectQuality}
+              onSelectAudio={selectAudioTrack}
+              onSelectSubtitle={selectSubtitleTrack}
+            />
           )}
 
           {/* Bottom: two rows. Row 1 is the transport buttons — skip-back10 /
@@ -1260,187 +1064,25 @@ export default function PlayerScreen() {
               right mute + a volume slider, a divider, and tracks/fullscreen.
               Row 2 is the scrubber alone on its own full-width row. */}
           <div className={activeMenu ? "player-controls-bottom player-controls-locked" : "player-controls-bottom"}>
-            <div className="player-transport-row">
-              <div className="player-transport-group">
-                <button className="player-icon-btn" onClick={() => seekRelative(-10)} aria-label="Replay 10 seconds">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
-                    <path d="M3 3v5h5" />
-                    <text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Inter" fontWeight="700">
-                      10
-                    </text>
-                  </svg>
-                </button>
-                <button className="player-icon-btn" onClick={togglePause} aria-label={paused ? "Play" : "Pause"}>
-                  {paused ? (
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style={{ marginLeft: 1 }}>
-                      <path d="M3 2.5v11l10-5.5-10-5.5z" />
-                    </svg>
-                  ) : (
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                      <rect x="3" y="2" width="3.2" height="12" rx="1" />
-                      <rect x="9.8" y="2" width="3.2" height="12" rx="1" />
-                    </svg>
-                  )}
-                </button>
-                <button className="player-icon-btn" onClick={() => seekRelative(10)} aria-label="Forward 10 seconds">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" transform="scale(-1,1)">
-                    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
-                    <path d="M3 3v5h5" />
-                    <text x="12" y="15.5" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle" fontFamily="Inter" fontWeight="700" transform="scale(-1,1) translate(-24,0)">
-                      10
-                    </text>
-                  </svg>
-                </button>
-                {endsAtLabel && <span className="player-ends-at">Ends at {endsAtLabel}</span>}
-              </div>
+            <PlayerTransportRow
+              paused={paused}
+              volume={volume}
+              muted={muted}
+              activeMenu={activeMenu}
+              trackMap={trackMap}
+              hasMediaSource={mediaSource !== null}
+              isFullscreen={isFullscreen}
+              timePosStore={timePosStore}
+              duration={duration}
+              onSeekRelative={seekRelative}
+              onTogglePause={togglePause}
+              onToggleMute={toggleMute}
+              onVolumeChange={handleVolumeChange}
+              onToggleMenu={(menu) => setActiveMenu(activeMenu === menu ? null : menu)}
+              onToggleFullscreen={toggleFullscreen}
+            />
 
-              <div className="player-transport-group">
-                <button className="player-icon-btn" onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
-                  {muted || volume === 0 ? (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                      <path d="M16 9l5 5M21 9l-5 5" />
-                    </svg>
-                  ) : (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M11 5 6 9H2v6h4l5 4V5z" />
-                      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-                    </svg>
-                  )}
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={muted ? 0 : volume}
-                  onChange={(e) => handleVolumeChange(Number(e.currentTarget.value))}
-                  className="player-volume-bar"
-                  aria-label="Volume"
-                  style={{ "--fill": `${muted ? 0 : volume}%` } as CSSProperties}
-                />
-                <div className="player-volume-divider" />
-                <button
-                  className={activeMenu === "audio" ? "player-icon-btn active" : "player-icon-btn"}
-                  onClick={() => setActiveMenu(activeMenu === "audio" ? null : "audio")}
-                  disabled={!trackMap || trackMap.audioOptions.length <= 1}
-                  aria-label="Audio track"
-                  data-menu-toggle
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d="M9 18V5l12-2v13" />
-                    <circle cx="6" cy="18" r="3" />
-                    <circle cx="18" cy="16" r="3" />
-                  </svg>
-                </button>
-                <button
-                  className={activeMenu === "subtitles" ? "player-icon-btn active" : "player-icon-btn"}
-                  onClick={() => setActiveMenu(activeMenu === "subtitles" ? null : "subtitles")}
-                  aria-label="Subtitles"
-                  data-menu-toggle
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
-                    <path d="M7 14.5h3M7 10.5h10M13.5 14.5h3.5" strokeLinecap="round" />
-                  </svg>
-                </button>
-                <button
-                  className={activeMenu === "info" ? "player-icon-btn active" : "player-icon-btn"}
-                  onClick={() => setActiveMenu(activeMenu === "info" ? null : "info")}
-                  disabled={!mediaSource}
-                  aria-label="Playback info"
-                  data-menu-toggle
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                  </svg>
-                </button>
-                <button
-                  className="player-icon-btn"
-                  onClick={toggleFullscreen}
-                  aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-                >
-                  {isFullscreen ? (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M9 3v4a2 2 0 0 1-2 2H3M15 3v4a2 2 0 0 0 2 2h4M9 21v-4a2 2 0 0 0-2-2H3M15 21v-4a2 2 0 0 1 2-2h4" />
-                    </svg>
-                  ) : (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M3 16v3a2 2 0 0 0 2 2h3" />
-                    </svg>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="player-scrub-row">
-              <span className="player-time">{formatClock(scrubValue ?? timePos)}</span>
-              <div
-                className="player-seek-wrap"
-                onPointerMove={(e) => {
-                  if (duration <= 0) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const fraction = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                  setHoverSeconds(fraction * duration);
-                }}
-                onPointerLeave={() => setHoverSeconds(null)}
-              >
-                {hoverSeconds != null && duration > 0 && (
-                  <div
-                    className="player-seek-hover-time"
-                    style={{ left: `${(hoverSeconds / duration) * 100}%` }}
-                  >
-                    {formatClock(hoverSeconds)}
-                  </div>
-                )}
-                <input
-                  type="range"
-                  min={0}
-                  max={duration || 0}
-                  value={scrubValue ?? timePos}
-                  // Fires continuously while dragging — only move the thumb
-                  // and the displayed time locally here. The actual mpv
-                  // seek is deferred to pointer-up/commit below so dragging
-                  // issues one seek, not dozens.
-                  onInput={(e) => setScrubValue(Number(e.currentTarget.value))}
-                  onChange={(e) => setScrubValue(Number(e.currentTarget.value))}
-                  onPointerUp={(e) => {
-                    const target = Number(e.currentTarget.value);
-                    setScrubValue(null);
-                    command("seek", [target, "absolute"]).catch(() => {});
-                  }}
-                  onKeyUp={(e) => {
-                    // Arrow-key/Home/End adjustments don't fire pointerup —
-                    // commit on key release instead.
-                    if (scrubValue == null) return;
-                    const target = Number(e.currentTarget.value);
-                    setScrubValue(null);
-                    command("seek", [target, "absolute"]).catch(() => {});
-                  }}
-                  className="player-seek-bar"
-                  aria-label="Seek"
-                  style={{ "--fill": `${duration > 0 ? ((scrubValue ?? timePos) / duration) * 100 : 0}%` } as CSSProperties}
-                />
-                {/* Chapter tick marks, overlaid on top of the native range
-                    input — a plain range can't draw marks on its own track,
-                    so these are separate absolutely-positioned elements at
-                    each chapter's start, pointer-events:none so they don't
-                    intercept drags meant for the slider underneath. Skips
-                    a tick at 0:00 (the very start, where a mark would sit
-                    right on top of the thumb at rest) and requires a known
-                    duration to place them by percentage. */}
-                {duration > 0 &&
-                  chapterMarks.map((startSeconds, i) => (
-                    <div
-                      key={i}
-                      className="player-chapter-mark"
-                      style={{ left: `${(startSeconds / duration) * 100}%` }}
-                    />
-                  ))}
-              </div>
-              <span className="player-time player-time-end">{formatClock(duration)}</span>
-            </div>
+            <PlayerScrubRow store={timePosStore} duration={duration} chapterMarks={chapterMarks} />
           </div>
 
           {/* Shown whenever playback is inside a server-detected Intro/Outro
@@ -1456,20 +1098,6 @@ export default function PlayerScreen() {
       )}
     </div>
   );
-}
-
-function formatClock(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
-}
-
-/** Wall-clock time of day, e.g. "9:47 PM" — locale-formatted, no seconds. */
-function formatClockTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /** "S2 · E4", mirroring HeroBanner's episodeTag — undefined when either number is missing. */

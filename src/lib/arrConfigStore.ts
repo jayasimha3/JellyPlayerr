@@ -75,98 +75,136 @@ export function composeBaseUrl(address: string, port: number | null): string {
   }
 }
 
-export async function getArrConfig(): Promise<ArrConfig> {
-  return invoke<ArrConfig>("get_arr_config");
+// Frontend-side cache of the config and API keys. Every write to either goes
+// through this module (save/delete below), so it's invalidated exactly when
+// the backing data changes — no TTL needed. Caching the promise (not the
+// value) also dedupes concurrent callers, e.g. several connection hooks
+// mounting on the same screen. A rejected read is evicted so the next call
+// retries instead of replaying the failure forever.
+let configPromise: Promise<ArrConfig> | null = null;
+const apiKeyPromises = new Map<ArrIntegration, Promise<string | null>>();
+const configListeners = new Set<(config: ArrConfig) => void>();
+
+export type ArrIntegration = "sonarr" | "radarr" | "seerr" | "prowlarr";
+
+/** What every non-Settings screen needs to call an integration. */
+export type ArrConnection = { baseUrl: string; apiKey: string };
+
+export function getArrConfig(): Promise<ArrConfig> {
+  if (!configPromise) {
+    const promise = invoke<ArrConfig>("get_arr_config");
+    configPromise = promise;
+    promise.catch(() => {
+      if (configPromise === promise) configPromise = null;
+    });
+  }
+  return configPromise;
 }
 
 export async function saveArrConfig(config: ArrConfig): Promise<void> {
-  await invoke("save_arr_config", { config });
+  try {
+    await invoke("save_arr_config", { config });
+  } finally {
+    // Dropped even on failure — a partial write leaves the file state unknown.
+    configPromise = null;
+  }
+  configListeners.forEach((listener) => listener(config));
 }
 
-export async function getSonarrApiKey(): Promise<string | null> {
-  return invoke<string | null>("get_arr_api_key", { integration: "sonarr" });
+/** Called with the new config after every successful saveArrConfig. Returns an unsubscribe function. */
+export function subscribeArrConfig(listener: (config: ArrConfig) => void): () => void {
+  configListeners.add(listener);
+  return () => {
+    configListeners.delete(listener);
+  };
 }
 
-export async function saveSonarrApiKey(apiKey: string): Promise<void> {
-  await invoke("save_arr_api_key", { integration: "sonarr", apiKey });
+function getApiKey(integration: ArrIntegration): Promise<string | null> {
+  let promise = apiKeyPromises.get(integration);
+  if (!promise) {
+    const fresh = invoke<string | null>("get_arr_api_key", { integration });
+    promise = fresh;
+    apiKeyPromises.set(integration, fresh);
+    fresh.catch(() => {
+      if (apiKeyPromises.get(integration) === fresh) apiKeyPromises.delete(integration);
+    });
+  }
+  return promise;
 }
 
-export async function deleteSonarrApiKey(): Promise<void> {
-  await invoke("delete_arr_api_key", { integration: "sonarr" });
+async function saveApiKey(integration: ArrIntegration, apiKey: string): Promise<void> {
+  try {
+    await invoke("save_arr_api_key", { integration, apiKey });
+  } finally {
+    apiKeyPromises.delete(integration);
+  }
+}
+
+async function deleteApiKey(integration: ArrIntegration): Promise<void> {
+  try {
+    await invoke("delete_arr_api_key", { integration });
+  } finally {
+    apiKeyPromises.delete(integration);
+  }
+}
+
+export function getSonarrApiKey(): Promise<string | null> {
+  return getApiKey("sonarr");
+}
+
+export function saveSonarrApiKey(apiKey: string): Promise<void> {
+  return saveApiKey("sonarr", apiKey);
+}
+
+export function deleteSonarrApiKey(): Promise<void> {
+  return deleteApiKey("sonarr");
 }
 
 /**
- * Loads the full Sonarr connection (base_url + api_key) in one call, for
- * every screen besides Settings that just needs "am I configured, and what
- * do I call". Returns null if not configured or disabled.
+ * Loads an integration's full connection (base_url + api_key) in one call,
+ * for every screen besides Settings that just needs "am I configured, and
+ * what do I call". Returns null if not configured or disabled.
  */
-export async function getSonarrConnection(): Promise<{ baseUrl: string; apiKey: string } | null> {
-  const config = await getArrConfig();
-  if (!config.sonarr || !config.sonarr.enabled) return null;
-  const apiKey = await getSonarrApiKey();
+export async function getArrConnection(integration: ArrIntegration): Promise<ArrConnection | null> {
+  const server = (await getArrConfig())[integration];
+  if (!server || !server.enabled) return null;
+  const apiKey = await getApiKey(integration);
   if (!apiKey) return null;
-  return { baseUrl: config.sonarr.base_url, apiKey };
+  return { baseUrl: server.base_url, apiKey };
 }
 
-export async function getRadarrApiKey(): Promise<string | null> {
-  return invoke<string | null>("get_arr_api_key", { integration: "radarr" });
+export function getRadarrApiKey(): Promise<string | null> {
+  return getApiKey("radarr");
 }
 
-export async function saveRadarrApiKey(apiKey: string): Promise<void> {
-  await invoke("save_arr_api_key", { integration: "radarr", apiKey });
+export function saveRadarrApiKey(apiKey: string): Promise<void> {
+  return saveApiKey("radarr", apiKey);
 }
 
-export async function deleteRadarrApiKey(): Promise<void> {
-  await invoke("delete_arr_api_key", { integration: "radarr" });
+export function deleteRadarrApiKey(): Promise<void> {
+  return deleteApiKey("radarr");
 }
 
-/** Same as getSonarrConnection, for Radarr. */
-export async function getRadarrConnection(): Promise<{ baseUrl: string; apiKey: string } | null> {
-  const config = await getArrConfig();
-  if (!config.radarr || !config.radarr.enabled) return null;
-  const apiKey = await getRadarrApiKey();
-  if (!apiKey) return null;
-  return { baseUrl: config.radarr.base_url, apiKey };
+export function getSeerrApiKey(): Promise<string | null> {
+  return getApiKey("seerr");
 }
 
-export async function getSeerrApiKey(): Promise<string | null> {
-  return invoke<string | null>("get_arr_api_key", { integration: "seerr" });
+export function saveSeerrApiKey(apiKey: string): Promise<void> {
+  return saveApiKey("seerr", apiKey);
 }
 
-export async function saveSeerrApiKey(apiKey: string): Promise<void> {
-  await invoke("save_arr_api_key", { integration: "seerr", apiKey });
+export function deleteSeerrApiKey(): Promise<void> {
+  return deleteApiKey("seerr");
 }
 
-export async function deleteSeerrApiKey(): Promise<void> {
-  await invoke("delete_arr_api_key", { integration: "seerr" });
+export function getProwlarrApiKey(): Promise<string | null> {
+  return getApiKey("prowlarr");
 }
 
-/** Same as getSonarrConnection, for Seerr. */
-export async function getSeerrConnection(): Promise<{ baseUrl: string; apiKey: string } | null> {
-  const config = await getArrConfig();
-  if (!config.seerr || !config.seerr.enabled) return null;
-  const apiKey = await getSeerrApiKey();
-  if (!apiKey) return null;
-  return { baseUrl: config.seerr.base_url, apiKey };
+export function saveProwlarrApiKey(apiKey: string): Promise<void> {
+  return saveApiKey("prowlarr", apiKey);
 }
 
-export async function getProwlarrApiKey(): Promise<string | null> {
-  return invoke<string | null>("get_arr_api_key", { integration: "prowlarr" });
-}
-
-export async function saveProwlarrApiKey(apiKey: string): Promise<void> {
-  await invoke("save_arr_api_key", { integration: "prowlarr", apiKey });
-}
-
-export async function deleteProwlarrApiKey(): Promise<void> {
-  await invoke("delete_arr_api_key", { integration: "prowlarr" });
-}
-
-/** Same as getSonarrConnection, for Prowlarr. */
-export async function getProwlarrConnection(): Promise<{ baseUrl: string; apiKey: string } | null> {
-  const config = await getArrConfig();
-  if (!config.prowlarr || !config.prowlarr.enabled) return null;
-  const apiKey = await getProwlarrApiKey();
-  if (!apiKey) return null;
-  return { baseUrl: config.prowlarr.base_url, apiKey };
+export function deleteProwlarrApiKey(): Promise<void> {
+  return deleteApiKey("prowlarr");
 }

@@ -3,7 +3,7 @@ import ActivityPanel from "../components/sonarr/ActivityPanel";
 import CalendarStrip from "../components/sonarr/CalendarStrip";
 import SonarrNotConfigured from "../components/sonarr/SonarrNotConfigured";
 import SonarrSeriesCard from "../components/sonarr/SonarrSeriesCard";
-import { useSonarrConnection } from "../lib/useSonarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getCalendar,
   getHistory,
@@ -15,6 +15,7 @@ import {
   type SonarrSeries,
 } from "../lib/sonarr";
 import { SONARR_SORTERS, getCalendarWeekRange, getSeriesDownloadStatus } from "../lib/sonarrLibrary";
+import PageReveal from "../components/ui/PageReveal";
 
 type FilterId = "all" | "monitored" | "missing";
 type SortId = "title" | "added" | "year";
@@ -33,7 +34,7 @@ const SORTS: Array<{ id: SortId; label: string }> = [
 
 /** Series grid — the Sonarr tab's landing screen. */
 export default function SonarrScreen() {
-  const { connection, loading: connectionLoading } = useSonarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("sonarr");
   const [series, setSeries] = useState<SonarrSeries[] | null>(null);
   const [calendar, setCalendar] = useState<SonarrCalendarEntry[] | null>(null);
   const [queue, setQueue] = useState<SonarrQueueItem[] | null>(null);
@@ -109,15 +110,20 @@ export default function SonarrScreen() {
   }, [queue]);
 
   if (connectionLoading) {
-    return <p className="text-text-muted">Loading…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
 
   if (!connection) {
     return <SonarrNotConfigured />;
   }
 
+  // All four fetches run in parallel; reveal once they've all landed (or
+  // any one failed) so the calendar/activity panels and the grid appear
+  // together rather than each popping in on its own.
+  const ready = error !== null || (series !== null && calendar !== null && queue !== null && history !== null);
+
   return (
-    <div className="flex flex-col gap-6">
+    <PageReveal ready={ready} className="flex flex-col gap-6">
       <h1 className="font-serif text-2xl font-medium tracking-tight">Sonarr</h1>
 
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
@@ -188,7 +194,6 @@ export default function SonarrScreen() {
       </div>
 
       {error && <p className="text-sm text-danger">{error}</p>}
-      {!visibleSeries && !error && <p className="text-text-muted">Loading series…</p>}
       {visibleSeries && visibleSeries.length === 0 && (
         <p className="text-text-muted">
           {searchTerm.trim() ? "No series match your search." : "No series match this filter."}
@@ -198,10 +203,12 @@ export default function SonarrScreen() {
       {visibleSeries && visibleSeries.length > 0 && (
         <div className="flex flex-wrap gap-5">
           {visibleSeries.map((s) => (
-            <SonarrSeriesCard key={s.id} series={s} downloading={downloadingSeriesIds.has(s.id)} />
+            <div key={s.id} className="arr-grid-cell">
+              <SonarrSeriesCard series={s} downloading={downloadingSeriesIds.has(s.id)} />
+            </div>
           ))}
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

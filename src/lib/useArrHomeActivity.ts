@@ -1,10 +1,9 @@
 // Aggregates Sonarr + Radarr into the two pieces HomeScreen's "Coming Up"
 // section needs: a merged 7-day calendar and a merged "recently imported"
-// feed. Mirrors useSonarrConnection/useRadarrConnection's "load once per
-// mount" shape, but fans out to both services and tags every entry with
+// feed. Mirrors useArrConnection's "load once per mount" shape, but fans out to both services and tags every entry with
 // its source so the UI can link back to the right detail screen.
 import { useEffect, useState } from "react";
-import { getRadarrConnection, getSonarrConnection } from "./arrConfigStore";
+import { getArrConnection } from "./arrConfigStore";
 import { getCalendar as getSonarrCalendar, getHistory as getSonarrHistory, type SonarrCalendarEntry } from "./sonarr";
 import { getCalendar as getRadarrCalendar, getHistory as getRadarrHistory, type RadarrCalendarEntry } from "./radarr";
 import { getCalendarWeekRange } from "./sonarrLibrary";
@@ -89,7 +88,7 @@ export function useArrHomeActivity(): ArrHomeActivity {
     let cancelled = false;
     (async () => {
       try {
-        const [sonarrConn, radarrConn] = await Promise.all([getSonarrConnection(), getRadarrConnection()]);
+        const [sonarrConn, radarrConn] = await Promise.all([getArrConnection("sonarr"), getArrConnection("radarr")]);
         if (cancelled) return;
         if (!sonarrConn && !radarrConn) {
           setUnconfigured(true);

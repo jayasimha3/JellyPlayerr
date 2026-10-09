@@ -4,7 +4,7 @@ import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import InteractiveSearchModal from "../components/radarr/InteractiveSearchModal";
 import EditMovieModal from "../components/radarr/EditMovieModal";
 import DeleteMovieModal from "../components/radarr/DeleteMovieModal";
-import { useRadarrConnection } from "../lib/useRadarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getMovieDetail,
   updateMovie,
@@ -14,6 +14,8 @@ import {
 } from "../lib/radarr";
 import { formatRadarrSize, formatRuntime } from "../lib/radarrLibrary";
 import { useFullBleed } from "../lib/useFullBleed";
+import FadeImage from "../components/ui/FadeImage";
+import PageReveal from "../components/ui/PageReveal";
 
 /** Round icon-only action button for the movie header (edit/delete). Mirrors Sonarr detail screen's IconButton. */
 function IconButton({
@@ -115,7 +117,7 @@ function FileStatusPanel({ movie }: { movie: RadarrMovie }) {
 export default function RadarrMovieDetailScreen() {
   const { movieId } = useParams<{ movieId: string }>();
   const navigate = useNavigate();
-  const { connection, loading: connectionLoading } = useRadarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("radarr");
   const [movie, setMovie] = useState<RadarrMovie | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [movieBusy, setMovieBusy] = useState(false);
@@ -147,7 +149,7 @@ export default function RadarrMovieDetailScreen() {
   useFullBleed(true);
 
   if (connectionLoading) {
-    return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
   if (!connection) {
     return <RadarrNotConfigured />;
@@ -156,7 +158,7 @@ export default function RadarrMovieDetailScreen() {
     return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
   }
   if (!movie) {
-    return <p className="px-8 pt-20 text-text-muted">Loading movie…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
 
   const fanartUrl = getMovieFanartUrl(movie);
@@ -190,10 +192,10 @@ export default function RadarrMovieDetailScreen() {
   }
 
   return (
-    <>
+    <PageReveal ready heroImage={fanartUrl}>
       <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
         {fanartUrl ? (
-          <img src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+          <FadeImage src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
         ) : (
           <div className="absolute inset-0 bg-surface-raised" />
         )}
@@ -314,6 +316,6 @@ export default function RadarrMovieDetailScreen() {
           onDeleted={() => navigate("/radarr")}
         />
       )}
-    </>
+    </PageReveal>
   );
 }

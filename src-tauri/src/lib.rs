@@ -1,7 +1,9 @@
 use tauri_plugin_window_state::StateFlags;
 
+mod arr_api;
 mod arr_config;
 mod credentials;
+mod http;
 mod prowlarr;
 mod radarr;
 mod seerr;

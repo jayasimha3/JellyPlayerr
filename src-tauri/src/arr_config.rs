@@ -59,7 +59,7 @@ fn arr_config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Returns the saved arr-stack config, or defaults (nothing configured) if none saved yet.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_arr_config(app: AppHandle) -> Result<ArrConfig, String> {
     let path = arr_config_file_path(&app)?;
     if !path.exists() {
@@ -74,8 +74,12 @@ pub fn get_arr_config(app: AppHandle) -> Result<ArrConfig, String> {
 }
 
 /// Replaces the saved arr-stack config wholesale.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_arr_config(app: AppHandle, config: ArrConfig) -> Result<(), String> {
+    // Runs off the main thread (`command(async)`), so two saves can overlap —
+    // serialize the file write so they can't interleave into a torn file.
+    static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = arr_config_file_path(&app)?;
     let contents = serde_json::to_string_pretty(&config)
         .map_err(|e| format!("could not serialize arr config: {e}"))?;

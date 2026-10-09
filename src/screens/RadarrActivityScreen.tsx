@@ -3,7 +3,7 @@ import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import QueueStatusBadge from "../components/arr/QueueStatusBadge";
 import ManualImportModal from "../components/arr/ManualImportModal";
 import Button from "../components/ui/Button";
-import { useRadarrConnection } from "../lib/useRadarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getQueue,
   removeQueueItem,
@@ -123,7 +123,7 @@ function HistoryTable({ records }: { records: RadarrHistoryRecord[] }) {
 
 /** Queue + history — Radarr's "what's happening right now / what happened recently" view. Mirrors SonarrActivityScreen. */
 export default function RadarrActivityScreen() {
-  const { connection, loading: connectionLoading } = useRadarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("radarr");
   const [tab, setTab] = useState<"queue" | "history">("queue");
   const [queue, setQueue] = useState<RadarrQueueItem[] | null>(null);
   const [history, setHistory] = useState<RadarrHistoryRecord[] | null>(null);

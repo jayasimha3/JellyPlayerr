@@ -3,9 +3,7 @@ import { useNavigate } from "react-router-dom";
 import SonarrIcon from "../components/sonarr/SonarrIcon";
 import RadarrIcon from "../components/radarr/RadarrIcon";
 import Button from "../components/ui/Button";
-import { useSonarrConnection } from "../lib/useSonarrConnection";
-import { useRadarrConnection } from "../lib/useRadarrConnection";
-import { useProwlarrConnection } from "../lib/useProwlarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import { getHealth as getSonarrHealth, type SonarrHealthCheck } from "../lib/sonarr";
 import { getHealth as getRadarrHealth, type RadarrHealthCheck } from "../lib/radarr";
 import {
@@ -89,8 +87,8 @@ function NotConfiguredRow({ label, icon }: { label: string; icon: React.ReactNod
 
 /** System health messages from Sonarr and Radarr, merged into one feed. */
 function NotificationsPanel() {
-  const { connection: sonarrConnection, loading: sonarrConnectionLoading } = useSonarrConnection();
-  const { connection: radarrConnection, loading: radarrConnectionLoading } = useRadarrConnection();
+  const { connection: sonarrConnection, loading: sonarrConnectionLoading } = useArrConnection("sonarr");
+  const { connection: radarrConnection, loading: radarrConnectionLoading } = useArrConnection("radarr");
   const [sonarrHealth, setSonarrHealth] = useState<SonarrHealthCheck[] | null>(null);
   const [radarrHealth, setRadarrHealth] = useState<RadarrHealthCheck[] | null>(null);
   const [sonarrError, setSonarrError] = useState<string | null>(null);
@@ -283,7 +281,7 @@ function IndexerRow({
 
 /** Per-indexer connection status + test button, for the Prowlarr maintenance list. */
 function IndexersPanel() {
-  const { connection, loading: connectionLoading } = useProwlarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("prowlarr");
   const [indexers, setIndexers] = useState<ProwlarrIndexer[] | null>(null);
   const [statuses, setStatuses] = useState<ProwlarrIndexerStatus[]>([]);
   const [error, setError] = useState<string | null>(null);

@@ -248,6 +248,12 @@ export function getMovies(baseUrl: string, apiKey: string): Promise<RadarrMovie[
   return call("radarr_get_movies", { baseUrl, apiKey });
 }
 
+/** The library movie with this TMDB id, if any — filtered server-side, so it doesn't download the whole library. */
+export async function findMovieByTmdbId(baseUrl: string, apiKey: string, tmdbId: number): Promise<RadarrMovie | undefined> {
+  const matches: RadarrMovie[] = await call("radarr_get_movies", { baseUrl, apiKey, tmdbId });
+  return matches.find((m) => m.tmdbId === tmdbId);
+}
+
 export function getMovieDetail(baseUrl: string, apiKey: string, movieId: number): Promise<RadarrMovie> {
   return call("radarr_get_movie_detail", { baseUrl, apiKey, movieId });
 }

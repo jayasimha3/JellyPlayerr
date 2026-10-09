@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { Api } from "@jellyfin/sdk";
-import { authenticate, createAuthenticatedApi } from "./jellyfin";
+import { authenticate, createAuthenticatedApi, revokeSession } from "./jellyfin";
 import {
   deleteToken,
   getToken,
+  listServers,
   saveServer,
   saveToken,
   type SavedServer,
@@ -43,7 +44,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const lastServerId = localStorage.getItem(LAST_SERVER_KEY);
         if (!lastServerId) return;
 
-        const { listServers } = await import("./serverStore");
         const servers = await listServers();
         const server = servers.find((s) => s.id === lastServerId);
         if (!server) return;
@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (session) {
+      await revokeSession(session.api);
       await deleteToken(session.server.id);
     }
     localStorage.removeItem(LAST_SERVER_KEY);

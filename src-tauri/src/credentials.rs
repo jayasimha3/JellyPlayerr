@@ -18,7 +18,7 @@ fn entry_for(server_id: &str) -> Result<Entry, String> {
 }
 
 /// Saves the access token + user id for a server, keyed by the server's id.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_token(server_id: String, user_id: String, access_token: String) -> Result<(), String> {
     let entry = entry_for(&server_id)?;
     let payload = serde_json::to_string(&StoredCredential {
@@ -32,7 +32,7 @@ pub fn save_token(server_id: String, user_id: String, access_token: String) -> R
 }
 
 /// Retrieves the saved access token + user id for a server, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_token(server_id: String) -> Result<Option<StoredCredential>, String> {
     let entry = entry_for(&server_id)?;
     match entry.get_password() {
@@ -47,7 +47,7 @@ pub fn get_token(server_id: String) -> Result<Option<StoredCredential>, String> 
 }
 
 /// Deletes the saved token for a server, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_token(server_id: String) -> Result<(), String> {
     delete_token_internal(&server_id)
 }
@@ -75,7 +75,7 @@ fn arr_entry_for(integration: &str) -> Result<Entry, String> {
 }
 
 /// Saves the API key for an arr-stack integration (e.g. "sonarr").
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_arr_api_key(integration: String, api_key: String) -> Result<(), String> {
     let entry = arr_entry_for(&integration)?;
     entry
@@ -84,7 +84,7 @@ pub fn save_arr_api_key(integration: String, api_key: String) -> Result<(), Stri
 }
 
 /// Retrieves the saved API key for an arr-stack integration, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_arr_api_key(integration: String) -> Result<Option<String>, String> {
     let entry = arr_entry_for(&integration)?;
     match entry.get_password() {
@@ -95,7 +95,7 @@ pub fn get_arr_api_key(integration: String) -> Result<Option<String>, String> {
 }
 
 /// Deletes the saved API key for an arr-stack integration, if any.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_arr_api_key(integration: String) -> Result<(), String> {
     let entry = arr_entry_for(&integration)?;
     match entry.delete_credential() {

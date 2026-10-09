@@ -2,8 +2,9 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
-import { getBackdropUrl } from "../lib/images";
+import { getBackdropUrl, heroImageWidth } from "../lib/images";
 import { formatRuntime } from "../lib/format";
+import FadeImage from "./ui/FadeImage";
 
 interface HeroBannerProps {
   api: Api;
@@ -40,6 +41,22 @@ function episodeTag(item: BaseItemDto): string | undefined {
   return `S${season} · E${episode}`;
 }
 
+/**
+ * The backdrop URL the hero will render for these shelves, or undefined if
+ * it has none — exported so HomeScreen's PageReveal can preload the exact
+ * same URL (and so hit the cache when the banner's <img> asks for it).
+ */
+export function getHeroBackdropUrl(
+  api: Api,
+  resume: BaseItemDto[],
+  nextUp: BaseItemDto[],
+  latest: BaseItemDto[],
+): string | undefined {
+  const pick = pickHero(resume, nextUp, latest);
+  if (!pick) return undefined;
+  return getBackdropUrl(api, pick.item, heroImageWidth());
+}
+
 /** Large editorial hero for the Home screen: backdrop image, title, and a Resume/Play call to action. */
 export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerProps) {
   const navigate = useNavigate();
@@ -56,14 +73,7 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
   }
 
   const { item, eyebrow, resumable } = pick;
-  // The hero can render well over 1000 CSS px wide, and object-cover will
-  // upscale (and visibly blur) the image if the source is narrower than
-  // that times the display's devicePixelRatio. Request wide enough to stay
-  // sharp on a 2x/3x HiDPI display rather than leaving maxWidth unset —
-  // Jellyfin won't upscale past the source's own resolution either way, so
-  // this only matters (and helps) when the source backdrop is large.
-  const heroImageWidth = Math.round(1600 * Math.min(window.devicePixelRatio || 1, 3));
-  const backdropUrl = getBackdropUrl(api, item, heroImageWidth);
+  const backdropUrl = getHeroBackdropUrl(api, resume, nextUp, latest);
   const title = item.Type === BaseItemKind.Episode ? item.SeriesName ?? item.Name : item.Name;
   // Episodes link through to their parent show's detail page, not their
   // own — mirrors the breadcrumb on ItemDetailScreen.
@@ -89,7 +99,7 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
         // is much shorter than a 16:9 backdrop's natural height at this
         // width, so object-cover must discard a lot of vertical content,
         // and centering that crop was cutting into the top of the artwork.
-        <img src={backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+        <FadeImage src={backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
       ) : (
         <div className="absolute inset-0 bg-surface-raised" />
       )}

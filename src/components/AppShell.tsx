@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
-import { getArrConfig } from "../lib/arrConfigStore";
+import { getArrConfig, subscribeArrConfig } from "../lib/arrConfigStore";
+import type { ArrConfig } from "../lib/arrConfigStore";
 import { FullBleedContext } from "../lib/FullBleedContext";
+import { PageLoadingContext } from "../lib/PageLoadingContext";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
 import OverlayScrollbar from "./ui/OverlayScrollbar";
@@ -61,7 +63,7 @@ const RADARR_NAV_ITEM: NavItem = {
 /**
  * Hidden until Seerr is configured+enabled (same gating as Sonarr/Radarr).
  * Unlike those two, Seerr's own discovery/request-creation flow stays
- * folded into the search bar (see useSeerrConnection's doc comment) — this
+ * folded into the search bar (see useArrConnection's doc comment) — this
  * tab is only for managing requests already made, which is a distinct
  * list/table workflow that doesn't fit inside search.
  */
@@ -125,6 +127,8 @@ export default function AppShell() {
   const [seerrEnabled, setSeerrEnabled] = useState(false);
   const [prowlarrEnabled, setProwlarrEnabled] = useState(false);
   const [fullBleed, setFullBleed] = useState(false);
+  // Driven by the current screen's PageReveal (see usePageLoading).
+  const [pageLoading, setPageLoading] = useState(false);
   // Where to return to when the search box is cleared — captured the moment
   // the user starts typing from a non-/search screen, so clearing the box
   // lands them back where they were instead of on an empty /search page.
@@ -156,29 +160,34 @@ export default function AppShell() {
   const maintenanceEnabled = sonarrEnabled || radarrEnabled || prowlarrEnabled;
 
   useEffect(() => {
-    // Re-checked on every route change (cheap — one local JSON read, no
-    // network) rather than once at mount, so toggling the setting in
-    // Settings and navigating away makes the tab appear/disappear
-    // immediately without a full app reload.
-    getArrConfig()
-      .then((config) => {
-        setSonarrEnabled(config.sonarr?.enabled ?? false);
-        setRadarrEnabled(config.radarr?.enabled ?? false);
-        setSeerrEnabled(config.seerr?.enabled ?? false);
-        setProwlarrEnabled(config.prowlarr?.enabled ?? false);
-      })
-      .catch(() => {
-        setSonarrEnabled(false);
-        setRadarrEnabled(false);
-        setSeerrEnabled(false);
-        setProwlarrEnabled(false);
-      });
-  }, [location.pathname]);
+    // Read once at mount (cached in arrConfigStore), then kept current via
+    // subscribeArrConfig, so toggling an integration in Settings makes its
+    // tab appear/disappear immediately without a full app reload.
+    let cancelled = false;
+    function apply(config: ArrConfig | null) {
+      if (cancelled) return;
+      setSonarrEnabled(config?.sonarr?.enabled ?? false);
+      setRadarrEnabled(config?.radarr?.enabled ?? false);
+      setSeerrEnabled(config?.seerr?.enabled ?? false);
+      setProwlarrEnabled(config?.prowlarr?.enabled ?? false);
+    }
+    getArrConfig().then(apply, () => apply(null));
+    const unsubscribe = subscribeArrConfig(apply);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (location.pathname === "/search") {
+      // Only resync from the URL when it didn't come from this component's
+      // own navigate() below (which trims for the query string) — otherwise
+      // every keystroke's round-trip would strip the space the user just
+      // typed back out of the input.
       const params = new URLSearchParams(location.search);
-      setSearchTerm(params.get("q") ?? "");
+      const urlTerm = params.get("q") ?? "";
+      setSearchTerm((current) => (current.trim() === urlTerm ? current : urlTerm));
     } else {
       setSearchTerm("");
       // Not on /search — this is a fresh landing spot to return to once the
@@ -343,8 +352,19 @@ export default function AppShell() {
             </div>
           )}
         </div>
+        {pageLoading && (
+          <div
+            role="progressbar"
+            aria-label="Loading page"
+            className="page-loading-bar pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden"
+          />
+        )}
         <OverlayScrollbar
           as="main"
+          // Each new page starts at the top instead of inheriting the
+          // previous page's scroll offset. Keyed on pathname only, so the
+          // search bar's per-keystroke ?q= updates don't jump the results.
+          resetScrollKey={location.pathname}
           className={`h-full min-w-0 ${
             // The back button/search row floats at top-5 and is ~44px tall,
             // so a plain pt-6 (24px) leaves its content sitting underneath
@@ -354,7 +374,9 @@ export default function AppShell() {
           }`}
         >
           <FullBleedContext.Provider value={setFullBleed}>
-            <Outlet />
+            <PageLoadingContext.Provider value={setPageLoading}>
+              <Outlet />
+            </PageLoadingContext.Provider>
           </FullBleedContext.Provider>
         </OverlayScrollbar>
       </div>

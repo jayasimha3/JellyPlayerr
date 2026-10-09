@@ -13,156 +13,49 @@
 //! threading them through avoids a second source of truth for "is Sonarr
 //! configured" on the Rust side.
 
+use std::time::Duration;
+
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const USER_AGENT: &str = "JellyPlayerr";
+use crate::arr_api::{ArrService, DEFAULT_TIMEOUT};
 
-/// Mirrors the Jellyfin-side ServerUnreachableError/InvalidCredentialsError
-/// split (see src/lib/jellyfin.ts) so the frontend can show the right
-/// message instead of one generic error for every failure.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "message")]
-pub enum SonarrApiError {
-    /// Network failure, timeout, or a response that doesn't look like Sonarr.
-    Unreachable(String),
-    /// 401/403 — reachable, but the API key is missing/wrong.
-    Unauthorized(String),
-    /// 404 on a resource lookup (e.g. a series id that no longer exists).
-    NotFound(String),
-    Other(String),
-}
+pub type SonarrApiError = crate::arr_api::ArrApiError;
 
-impl std::fmt::Display for SonarrApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SonarrApiError::Unreachable(m)
-            | SonarrApiError::Unauthorized(m)
-            | SonarrApiError::NotFound(m)
-            | SonarrApiError::Other(m) => write!(f, "{m}"),
-        }
-    }
-}
-
-// Tauri commands must return a `serde::Serialize` error (or String); we
-// serialize SonarrApiError as a {kind, message} object so the frontend can
-// branch on `kind` the same way it branches on the Jellyfin error classes.
-impl From<SonarrApiError> for String {
-    fn from(e: SonarrApiError) -> String {
-        serde_json::to_string(&e).unwrap_or_else(|_| e.to_string())
-    }
-}
-
-fn client() -> Result<reqwest::Client, SonarrApiError> {
-    client_with_timeout(std::time::Duration::from_secs(15))
-}
+const SONARR: ArrService = ArrService { name: "Sonarr", api_prefix: "/api/v3" };
 
 /// Interactive search (`GET /release`) has Sonarr query every configured
 /// indexer live and wait on all of them, which routinely takes well past
-/// the plain 15s timeout above — that's a local DB read vs. a multi-indexer
+/// the plain 15s default — that's a local DB read vs. a multi-indexer
 /// network fan-out, so it gets its own much longer budget instead of
 /// sharing the default (which surfaced as a misleading "Could not reach
 /// Sonarr" even though the connection itself was fine).
-fn search_client() -> Result<reqwest::Client, SonarrApiError> {
-    client_with_timeout(std::time::Duration::from_secs(120))
-}
-
-fn client_with_timeout(timeout: std::time::Duration) -> Result<reqwest::Client, SonarrApiError> {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(timeout)
-        .build()
-        .map_err(|e| SonarrApiError::Other(format!("could not build HTTP client: {e}")))
-}
-
-fn normalize_base_url(base_url: &str) -> String {
-    base_url.trim().trim_end_matches('/').to_string()
-}
-
-/// Shared request helper: builds `{base}/api/v3{path}`, attaches the API
-/// key header, and maps transport/status failures onto SonarrApiError.
-/// `http_client` is a factory rather than a shared/cached instance so each
-/// call can pick its own timeout (see `client` vs. `search_client`).
-async fn request(
-    http_client: fn() -> Result<reqwest::Client, SonarrApiError>,
-    method: reqwest::Method,
-    base_url: &str,
-    api_key: &str,
-    path: &str,
-    query: &[(&str, String)],
-    body: Option<Value>,
-) -> Result<Value, SonarrApiError> {
-    let url = format!("{}/api/v3{}", normalize_base_url(base_url), path);
-    let client = http_client()?;
-    let mut req = client
-        .request(method, &url)
-        .header("X-Api-Key", api_key)
-        .query(query);
-    if let Some(b) = &body {
-        req = req.json(b);
-    }
-
-    let response = req.send().await.map_err(|e| {
-        if e.is_timeout() || e.is_connect() {
-            SonarrApiError::Unreachable(
-                "Could not reach Sonarr. Check the URL and your network connection.".into(),
-            )
-        } else {
-            SonarrApiError::Unreachable(format!("Request to Sonarr failed: {e}"))
-        }
-    })?;
-
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err(SonarrApiError::Unauthorized(
-            "Sonarr rejected the API key.".into(),
-        ));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(SonarrApiError::NotFound("Not found in Sonarr.".into()));
-    }
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        return Err(SonarrApiError::Other(format!(
-            "Sonarr returned {status}: {text}"
-        )));
-    }
-
-    // Some endpoints (e.g. DELETE, episode monitor PUT) return no body.
-    let text = response.text().await.unwrap_or_default();
-    if text.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    serde_json::from_str(&text).map_err(|e| {
-        SonarrApiError::Unreachable(format!(
-            "That URL did not respond like a Sonarr server (bad JSON: {e})"
-        ))
-    })
-}
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(120);
 
 async fn get(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, SonarrApiError> {
-    request(client, reqwest::Method::GET, base_url, api_key, path, query, None).await
+    SONARR.request(DEFAULT_TIMEOUT, Method::GET, base_url, api_key, path, query, None).await
 }
 
 async fn post(base_url: &str, api_key: &str, path: &str, body: Value) -> Result<Value, SonarrApiError> {
-    request(client, reqwest::Method::POST, base_url, api_key, path, &[], Some(body)).await
+    SONARR.request(DEFAULT_TIMEOUT, Method::POST, base_url, api_key, path, &[], Some(body)).await
 }
 
 async fn put(base_url: &str, api_key: &str, path: &str, body: Value) -> Result<Value, SonarrApiError> {
-    request(client, reqwest::Method::PUT, base_url, api_key, path, &[], Some(body)).await
+    SONARR.request(DEFAULT_TIMEOUT, Method::PUT, base_url, api_key, path, &[], Some(body)).await
 }
 
 async fn delete(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, SonarrApiError> {
-    request(client, reqwest::Method::DELETE, base_url, api_key, path, query, None).await
+    SONARR.request(DEFAULT_TIMEOUT, Method::DELETE, base_url, api_key, path, query, None).await
 }
 
-/// Same as `get`, but with `search_client`'s much longer timeout — for the
-/// handful of endpoints that fan out to live indexers (see `search_client`).
-/// Automatic search (`/command` with SeriesSearch/SeasonSearch/EpisodeSearch)
-/// doesn't need this: Sonarr queues those as a background job and returns
-/// immediately, unlike `/release`, which blocks on every indexer itself.
+/// Same as `get`, but with SEARCH_TIMEOUT — for the handful of endpoints
+/// that fan out to live indexers. Automatic search (`/command` with
+/// SeriesSearch/SeasonSearch/EpisodeSearch) doesn't need this: Sonarr
+/// queues those as a background job and returns immediately, unlike
+/// `/release`, which blocks on every indexer itself.
 async fn get_long(base_url: &str, api_key: &str, path: &str, query: &[(&str, String)]) -> Result<Value, SonarrApiError> {
-    request(search_client, reqwest::Method::GET, base_url, api_key, path, query, None).await
+    SONARR.request(SEARCH_TIMEOUT, Method::GET, base_url, api_key, path, query, None).await
 }
 
 // --- System / connectivity ---
@@ -203,9 +96,17 @@ pub async fn sonarr_get_health(base_url: String, api_key: String) -> Result<Valu
 
 // --- Series ---
 
+/// `tvdb_id` narrows the list server-side (Sonarr's own `?tvdbId=` filter,
+/// still an array of 0 or 1) — used to match a single title without
+/// downloading the whole library.
 #[tauri::command]
-pub async fn sonarr_get_series(base_url: String, api_key: String) -> Result<Value, SonarrApiError> {
-    get(&base_url, &api_key, "/series", &[]).await
+pub async fn sonarr_get_series(
+    base_url: String,
+    api_key: String,
+    tvdb_id: Option<i64>,
+) -> Result<Value, SonarrApiError> {
+    let query: Vec<(&str, String)> = tvdb_id.map(|id| ("tvdbId", id.to_string())).into_iter().collect();
+    get(&base_url, &api_key, "/series", &query).await
 }
 
 #[tauri::command]

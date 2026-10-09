@@ -13,10 +13,10 @@
 import { useEffect, useState } from "react";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
-import { useSonarrConnection, type SonarrConnection } from "./useSonarrConnection";
-import { useRadarrConnection, type RadarrConnection } from "./useRadarrConnection";
-import { getEpisodes, getSeries, type SonarrEpisode, type SonarrSeries } from "./sonarr";
-import { getMovies, type RadarrMovie } from "./radarr";
+import type { ArrConnection } from "./arrConfigStore";
+import { useArrConnection } from "./useArrConnection";
+import { findSeriesByTvdbId, getEpisodes, type SonarrEpisode, type SonarrSeries } from "./sonarr";
+import { findMovieByTmdbId, type RadarrMovie } from "./radarr";
 
 /** Jellyfin's ProviderIds keys are case-insensitive-ish in practice (different plugins have used different casings historically) — check both. */
 function providerId(item: BaseItemDto, key: "Tvdb" | "Tmdb"): number | undefined {
@@ -29,7 +29,7 @@ function providerId(item: BaseItemDto, key: "Tvdb" | "Tmdb"): number | undefined
 }
 
 export interface SonarrMatch {
-  connection: SonarrConnection;
+  connection: ArrConnection;
   series: SonarrSeries;
   episodes: SonarrEpisode[];
 }
@@ -45,7 +45,7 @@ export interface SonarrMatch {
 export function useSonarrMatch(
   seriesItem: BaseItemDto | null | undefined,
 ): { match: SonarrMatch | null; loading: boolean } {
-  const { connection, loading: connectionLoading } = useSonarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("sonarr");
   const [match, setMatch] = useState<SonarrMatch | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -60,10 +60,9 @@ export function useSonarrMatch(
     }
     let cancelled = false;
     setLoading(true);
-    getSeries(connection.baseUrl, connection.apiKey)
-      .then(async (allSeries) => {
+    findSeriesByTvdbId(connection.baseUrl, connection.apiKey, tvdbId)
+      .then(async (series) => {
         if (cancelled) return;
-        const series = allSeries.find((s) => s.tvdbId === tvdbId);
         if (!series) {
           setMatch(null);
           return;
@@ -96,13 +95,13 @@ export function findSonarrEpisode(match: SonarrMatch | null, episodeItem: BaseIt
 }
 
 export interface RadarrMatch {
-  connection: RadarrConnection;
+  connection: ArrConnection;
   movie: RadarrMovie;
 }
 
 /** Looks up the Radarr movie matching a Jellyfin Movie item by TMDB id. */
 export function useRadarrMatch(movieItem: BaseItemDto | null | undefined): { match: RadarrMatch | null; loading: boolean } {
-  const { connection, loading: connectionLoading } = useRadarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("radarr");
   const [match, setMatch] = useState<RadarrMatch | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -117,10 +116,9 @@ export function useRadarrMatch(movieItem: BaseItemDto | null | undefined): { mat
     }
     let cancelled = false;
     setLoading(true);
-    getMovies(connection.baseUrl, connection.apiKey)
-      .then((allMovies) => {
+    findMovieByTmdbId(connection.baseUrl, connection.apiKey, tmdbId)
+      .then((movie) => {
         if (cancelled) return;
-        const movie = allMovies.find((m) => m.tmdbId === tmdbId);
         setMatch(movie ? { connection, movie } : null);
       })
       .catch(() => {

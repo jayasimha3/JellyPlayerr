@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemPerson } from "@jellyfin/sdk/lib/generated-client/models";
 import { PersonKind } from "@jellyfin/sdk/lib/generated-client/models/person-kind";
 import { getPersonImageUrl } from "../lib/images";
+import FadeImage from "./ui/FadeImage";
 
 interface CastRailProps {
   api: Api;
@@ -26,7 +27,7 @@ export default function CastRail({ api, people }: CastRailProps) {
             <div key={person.Id ?? i} className="flex w-[8.25rem] flex-shrink-0 flex-col gap-2.5 text-center">
               <div className="h-[8.25rem] w-[8.25rem] overflow-hidden rounded-full bg-surface-raised ring-1 ring-border">
                 {photoUrl ? (
-                  <img src={photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  <FadeImage src={photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-xs text-text-faint">
                     {person.Name}

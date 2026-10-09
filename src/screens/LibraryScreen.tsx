@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import MediaCard from "../components/MediaCard";
+import PageReveal from "../components/ui/PageReveal";
 import { useAuth } from "../lib/AuthContext";
 import { getLibraryItems, ItemSortBy, SortOrder } from "../lib/library";
 
@@ -24,6 +25,10 @@ export default function LibraryScreen() {
   const [startIndex, setStartIndex] = useState(0);
   const [sortIndex, setSortIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  // Which library the current items belong to — the page is revealed once
+  // this matches libraryId, and stays shown (dimmed, see below) through
+  // later re-sorts/page turns of that same library.
+  const [loadedLibraryId, setLoadedLibraryId] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
   // Reset pagination whenever the library or sort changes.
@@ -52,6 +57,9 @@ export default function LibraryScreen() {
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       })
+      .then(() => {
+        if (!cancelled) setLoadedLibraryId(libraryId);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -66,7 +74,7 @@ export default function LibraryScreen() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="flex flex-col gap-5">
+    <PageReveal ready={loadedLibraryId === libraryId} busy={loading} className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{total} items</h1>
         <select
@@ -83,12 +91,12 @@ export default function LibraryScreen() {
       </div>
 
       {error && <p className="text-sm text-danger">{error}</p>}
-      {loading ? (
-        <p className="text-text-muted">Loading…</p>
-      ) : items.length === 0 ? (
-        <p className="text-text-muted">No items in this library.</p>
+      {items.length === 0 ? (
+        !loading && <p className="text-text-muted">No items in this library.</p>
       ) : (
-        <div className="flex flex-wrap gap-4">
+        // Previous page/sort stays in place, dimmed, while the next one
+        // loads — instead of collapsing to a "Loading…" line and back.
+        <div className={`flex flex-wrap gap-4 transition-opacity duration-200 ${loading ? "opacity-50" : ""}`}>
           {items.map((item) => (
             <MediaCard key={item.Id} api={session.api} item={item} />
           ))}
@@ -116,6 +124,6 @@ export default function LibraryScreen() {
           </button>
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

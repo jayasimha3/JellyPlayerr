@@ -194,7 +194,7 @@ fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Returns the saved settings, or defaults if none have been saved yet.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
     let path = settings_file_path(&app)?;
     if !path.exists() {
@@ -209,8 +209,12 @@ pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
 }
 
 /// Replaces the saved settings wholesale.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
+    // Runs off the main thread (`command(async)`), so two saves can overlap —
+    // serialize the file write so they can't interleave into a torn file.
+    static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = settings_file_path(&app)?;
     let contents = serde_json::to_string_pretty(&settings)
         .map_err(|e| format!("could not serialize settings: {e}"))?;

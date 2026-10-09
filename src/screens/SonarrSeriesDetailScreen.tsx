@@ -5,7 +5,7 @@ import InteractiveSearchModal from "../components/sonarr/InteractiveSearchModal"
 import EditSeriesModal from "../components/sonarr/EditSeriesModal";
 import DeleteSeriesModal from "../components/sonarr/DeleteSeriesModal";
 import Button from "../components/ui/Button";
-import { useSonarrConnection } from "../lib/useSonarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getSeriesDetail,
   updateSeries,
@@ -25,6 +25,8 @@ import {
   type SonarrSeasonGroup,
 } from "../lib/sonarrLibrary";
 import { useFullBleed } from "../lib/useFullBleed";
+import FadeImage from "../components/ui/FadeImage";
+import PageReveal from "../components/ui/PageReveal";
 
 /** "Jan 5, 2026" — matches Sonarr's webUI episode-row date format. */
 function formatEpisodeAirDate(episode: SonarrEpisodeWithStatus): string | null {
@@ -270,7 +272,7 @@ function SeasonSection({
 export default function SonarrSeriesDetailScreen() {
   const { seriesId } = useParams<{ seriesId: string }>();
   const navigate = useNavigate();
-  const { connection, loading: connectionLoading } = useSonarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("sonarr");
   const [series, setSeries] = useState<SonarrSeries | null>(null);
   const [seasons, setSeasons] = useState<SonarrSeasonGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -333,7 +335,6 @@ export default function SonarrSeriesDetailScreen() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, id]);
 
   // This screen is always fullBleed (the fanart hero runs flush to the
@@ -342,7 +343,7 @@ export default function SonarrSeriesDetailScreen() {
   useFullBleed(true);
 
   if (connectionLoading) {
-    return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
   if (!connection) {
     return <SonarrNotConfigured />;
@@ -351,7 +352,7 @@ export default function SonarrSeriesDetailScreen() {
     return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
   }
   if (!series || !seasons) {
-    return <p className="px-8 pt-20 text-text-muted">Loading series…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
 
   const fanartUrl = getSeriesFanartUrl(series);
@@ -453,10 +454,10 @@ export default function SonarrSeriesDetailScreen() {
   }
 
   return (
-    <>
+    <PageReveal ready heroImage={fanartUrl}>
       <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
         {fanartUrl ? (
-          <img src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+          <FadeImage src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
         ) : (
           <div className="absolute inset-0 bg-surface-raised" />
         )}
@@ -584,6 +585,6 @@ export default function SonarrSeriesDetailScreen() {
           onDeleted={() => navigate("/sonarr")}
         />
       )}
-    </>
+    </PageReveal>
   );
 }

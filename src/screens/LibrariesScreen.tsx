@@ -4,6 +4,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAuth } from "../lib/AuthContext";
 import { getUserViews } from "../lib/library";
 import { getImageUrl } from "../lib/images";
+import FadeImage from "../components/ui/FadeImage";
+import PageReveal from "../components/ui/PageReveal";
 
 /** Overview of the user's libraries (Movies, TV Shows, Music, ...); each card opens its grid. */
 export default function LibrariesScreen() {
@@ -29,11 +31,10 @@ export default function LibrariesScreen() {
   if (!session) return null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <PageReveal ready={views !== null || error !== null} className="flex flex-col gap-6">
       <h1 className="font-serif text-2xl font-medium tracking-tight">Library</h1>
 
       {error && <p className="text-sm text-danger">{error}</p>}
-      {!views && !error && <p className="text-text-muted">Loading your libraries…</p>}
       {views && views.length === 0 && (
         <p className="text-text-muted">No libraries are available on this server yet.</p>
       )}
@@ -50,7 +51,7 @@ export default function LibrariesScreen() {
               >
                 <div className="relative aspect-video overflow-hidden rounded-xl bg-surface-raised ring-1 ring-border transition-all duration-150 group-hover:-translate-y-1 group-hover:ring-accent/60">
                   {imageUrl ? (
-                    <img src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <FadeImage src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center text-text-faint">
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -70,6 +71,6 @@ export default function LibrariesScreen() {
           })}
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

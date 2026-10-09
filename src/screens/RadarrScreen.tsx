@@ -3,7 +3,7 @@ import ActivityPanel from "../components/radarr/ActivityPanel";
 import CalendarStrip from "../components/radarr/CalendarStrip";
 import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import RadarrMovieCard from "../components/radarr/RadarrMovieCard";
-import { useRadarrConnection } from "../lib/useRadarrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import {
   getCalendar,
   getHistory,
@@ -15,6 +15,7 @@ import {
   type RadarrMovie,
 } from "../lib/radarr";
 import { RADARR_SORTERS, getCalendarWeekRange, getDownloadingMovieIds } from "../lib/radarrLibrary";
+import PageReveal from "../components/ui/PageReveal";
 
 type FilterId = "all" | "monitored" | "missing";
 type SortId = "title" | "added" | "year";
@@ -33,7 +34,7 @@ const SORTS: Array<{ id: SortId; label: string }> = [
 
 /** Movie grid — the Radarr tab's landing screen. Mirrors SonarrScreen. */
 export default function RadarrScreen() {
-  const { connection, loading: connectionLoading } = useRadarrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("radarr");
   const [movies, setMovies] = useState<RadarrMovie[] | null>(null);
   const [calendar, setCalendar] = useState<RadarrCalendarEntry[] | null>(null);
   const [queue, setQueue] = useState<RadarrQueueItem[] | null>(null);
@@ -96,15 +97,20 @@ export default function RadarrScreen() {
   const downloadingMovieIds = useMemo(() => getDownloadingMovieIds(queue ?? []), [queue]);
 
   if (connectionLoading) {
-    return <p className="text-text-muted">Loading…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
 
   if (!connection) {
     return <RadarrNotConfigured />;
   }
 
+  // All four fetches run in parallel; reveal once they've all landed (or
+  // any one failed) so the calendar/activity panels and the grid appear
+  // together rather than each popping in on its own.
+  const ready = error !== null || (movies !== null && calendar !== null && queue !== null && history !== null);
+
   return (
-    <div className="flex flex-col gap-6">
+    <PageReveal ready={ready} className="flex flex-col gap-6">
       <h1 className="font-serif text-2xl font-medium tracking-tight">Radarr</h1>
 
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
@@ -175,7 +181,6 @@ export default function RadarrScreen() {
       </div>
 
       {error && <p className="text-sm text-danger">{error}</p>}
-      {!visibleMovies && !error && <p className="text-text-muted">Loading movies…</p>}
       {visibleMovies && visibleMovies.length === 0 && (
         <p className="text-text-muted">
           {searchTerm.trim() ? "No movies match your search." : "No movies match this filter."}
@@ -185,10 +190,12 @@ export default function RadarrScreen() {
       {visibleMovies && visibleMovies.length > 0 && (
         <div className="flex flex-wrap gap-5">
           {visibleMovies.map((m) => (
-            <RadarrMovieCard key={m.id} movie={m} downloading={downloadingMovieIds.has(m.id)} />
+            <div key={m.id} className="arr-grid-cell">
+              <RadarrMovieCard movie={m} downloading={downloadingMovieIds.has(m.id)} />
+            </div>
           ))}
         </div>
       )}
-    </div>
+    </PageReveal>
   );
 }

@@ -19,6 +19,7 @@ export default function TitleBar() {
 
   useEffect(() => {
     const appWindow = getCurrentWindow();
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
 
     appWindow.isMaximized().then(setIsMaximized).catch(() => {});
@@ -28,10 +29,17 @@ export default function TitleBar() {
         appWindow.isMaximized().then(setIsMaximized).catch(() => {});
       })
       .then((fn) => {
-        unlisten = fn;
-      });
+        // Unmounted before the listener finished registering — drop it now,
+        // since the cleanup below already ran with nothing to unlisten.
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
 
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   function handleDoubleClick() {

@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { getMoviePosterUrl, type RadarrMovie } from "../../lib/radarr";
 import { getMovieDownloadStatus } from "../../lib/radarrLibrary";
+import FadeImage from "../ui/FadeImage";
+import { arrPosterThumbnailUrl } from "../../lib/arrImages";
 
 /**
  * Same 4-state status color key concept as SonarrSeriesCard's, adapted for
@@ -42,7 +44,13 @@ export default function RadarrMovieCard({
           className="absolute inset-0 h-full w-full"
         >
           {posterUrl ? (
-            <img src={posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+            <FadeImage
+              src={arrPosterThumbnailUrl(posterUrl)}
+              fallbackSrc={posterUrl}
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div className="flex h-full w-full items-center justify-center p-2 text-center text-xs text-text-faint">
               {movie.title}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -17,7 +17,7 @@ import SonarrInteractiveSearchModal from "../components/sonarr/InteractiveSearch
 import RadarrInteractiveSearchModal from "../components/radarr/InteractiveSearchModal";
 import { useAuth } from "../lib/AuthContext";
 import { formatRuntime, joinMeta } from "../lib/format";
-import { getBackdropUrl as getJellyfinBackdropUrl } from "../lib/images";
+import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
 import { getMediaInfoSummary } from "../lib/mediaInfo";
 import { findSonarrEpisode, useRadarrMatch, useSonarrMatch } from "../lib/useArrItemMatch";
@@ -53,8 +53,10 @@ function formatIsoDateShort(iso: string | undefined): string | undefined {
   if (Number.isNaN(date.getTime())) return undefined;
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
-import { useSeerrConnection } from "../lib/useSeerrConnection";
+import { useArrConnection } from "../lib/useArrConnection";
 import { useFullBleed } from "../lib/useFullBleed";
+import FadeImage from "../components/ui/FadeImage";
+import PageReveal from "../components/ui/PageReveal";
 
 /** Rounded icon button for the hero's secondary actions (watchlist/favorite/watched toggle). */
 function IconButton({
@@ -384,7 +386,7 @@ function DetailHero({
   return (
     <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
       {vm.backdropUrl ? (
-        <img src={vm.backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+        <FadeImage src={vm.backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
       ) : (
         <div className="absolute inset-0 bg-surface-raised" />
       )}
@@ -570,7 +572,7 @@ function SeerrCastRail({ cast }: { cast: DetailCastMember[] }) {
           <div key={person.id} className="flex w-[8.25rem] flex-shrink-0 flex-col gap-2.5 text-center">
             <div className="h-[8.25rem] w-[8.25rem] overflow-hidden rounded-full bg-surface-raised ring-1 ring-border">
               {person.photoUrl ? (
-                <img src={person.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <FadeImage src={person.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-xs text-text-faint">{person.name}</div>
               )}
@@ -613,7 +615,7 @@ function SeerrEpisodeRow({ episode }: { episode: SeerrEpisode }) {
 
       <div className="relative aspect-video w-56 flex-shrink-0 overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border">
         {imageUrl ? (
-          <img src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+          <FadeImage src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-text-faint">{episode.name}</div>
         )}
@@ -667,6 +669,10 @@ export default function ItemDetailScreen() {
   const [episodes, setEpisodes] = useState<BaseItemDto[]>([]);
   const [siblingEpisodes, setSiblingEpisodes] = useState<BaseItemDto[]>([]);
   const [jellyfinError, setJellyfinError] = useState<string | null>(null);
+  // True once the whole fetch chain below has finished (item, plus its
+  // seasons/episodes/series where applicable), not just the item itself —
+  // PageReveal waits on this so the episode list doesn't pop in after the hero.
+  const [detailComplete, setDetailComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editSubtitlesOpen, setEditSubtitlesOpen] = useState(false);
   // The Series item itself, for Sonarr matching (see useArrItemMatch) —
@@ -675,9 +681,13 @@ export default function ItemDetailScreen() {
   // Jellyfin versions/plugins) it's fetched separately via SeriesId so the
   // match always reads the series' own TVDB id.
   const [seriesForMatch, setSeriesForMatch] = useState<BaseItemDto | null>(null);
+  // Bumped per season-episodes request (and on item change) so a slow
+  // response for a season the user already clicked away from — or for the
+  // previous item — can't overwrite the current episode list.
+  const seasonRequestRef = useRef(0);
 
   // --- Seerr title state ---
-  const { connection, loading: connectionLoading } = useSeerrConnection();
+  const { connection, loading: connectionLoading } = useArrConnection("seerr");
   const [seerrDetail, setSeerrDetail] = useState<SeerrMovieDetail | SeerrTvDetail | null>(null);
   const [seerrError, setSeerrError] = useState<string | null>(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
@@ -700,6 +710,8 @@ export default function ItemDetailScreen() {
     setSiblingEpisodes([]);
     setSeriesForMatch(null);
     setJellyfinError(null);
+    setDetailComplete(false);
+    const seasonRequest = ++seasonRequestRef.current;
     (async () => {
       try {
         const { api, userId } = session;
@@ -717,25 +729,29 @@ export default function ItemDetailScreen() {
           if (defaultSeason?.Id) {
             setSelectedSeasonId(defaultSeason.Id);
             const eps = await getChildItems(api, userId, defaultSeason.Id, [ItemSortBy.IndexNumber]);
-            if (!cancelled) setEpisodes(eps);
+            if (cancelled) return;
+            // The user may have picked another season while this loaded.
+            if (seasonRequest === seasonRequestRef.current) setEpisodes(eps);
           }
         } else if (detail.Type === BaseItemKind.Season) {
-          const eps = await getChildItems(api, userId, itemId, [ItemSortBy.IndexNumber]);
-          if (!cancelled) setEpisodes(eps);
-          if (detail.SeriesId) {
-            const series = await getItemDetail(api, userId, detail.SeriesId);
-            if (!cancelled) setSeriesForMatch(series);
-          }
+          // Episodes and the parent series are independent — fetch together.
+          const [eps, series] = await Promise.all([
+            getChildItems(api, userId, itemId, [ItemSortBy.IndexNumber]),
+            detail.SeriesId ? getItemDetail(api, userId, detail.SeriesId) : null,
+          ]);
+          if (cancelled) return;
+          setEpisodes(eps);
+          if (series) setSeriesForMatch(series);
         } else if (detail.Type === BaseItemKind.Episode) {
-          if (detail.SeasonId) {
-            const siblings = await getChildItems(api, userId, detail.SeasonId, [ItemSortBy.IndexNumber]);
-            if (!cancelled) setSiblingEpisodes(siblings);
-          }
-          if (detail.SeriesId) {
-            const series = await getItemDetail(api, userId, detail.SeriesId);
-            if (!cancelled) setSeriesForMatch(series);
-          }
+          const [siblings, series] = await Promise.all([
+            detail.SeasonId ? getChildItems(api, userId, detail.SeasonId, [ItemSortBy.IndexNumber]) : null,
+            detail.SeriesId ? getItemDetail(api, userId, detail.SeriesId) : null,
+          ]);
+          if (cancelled) return;
+          if (siblings) setSiblingEpisodes(siblings);
+          if (series) setSeriesForMatch(series);
         }
+        if (!cancelled) setDetailComplete(true);
       } catch (err) {
         if (!cancelled) setJellyfinError(err instanceof Error ? err.message : String(err));
       }
@@ -799,9 +815,14 @@ export default function ItemDetailScreen() {
 
   async function handleSelectSeason(seasonId: string) {
     if (!session || seasonId === selectedSeasonId) return;
+    const request = ++seasonRequestRef.current;
     setSelectedSeasonId(seasonId);
-    const eps = await getChildItems(session.api, session.userId, seasonId, [ItemSortBy.IndexNumber]);
-    setEpisodes(eps);
+    try {
+      const eps = await getChildItems(session.api, session.userId, seasonId, [ItemSortBy.IndexNumber]);
+      if (request === seasonRequestRef.current) setEpisodes(eps);
+    } catch (err) {
+      console.error("[itemDetail] loading season episodes failed", seasonId, err);
+    }
   }
 
   async function togglePlayed() {
@@ -896,7 +917,7 @@ export default function ItemDetailScreen() {
 
   // --- Seerr route ---
   if (isSeerrRoute) {
-    if (connectionLoading) return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
+    if (connectionLoading) return <PageReveal ready={false}>{null}</PageReveal>;
     if (!connection) {
       return (
         <p className="px-8 pt-20 text-text-muted">
@@ -905,7 +926,7 @@ export default function ItemDetailScreen() {
       );
     }
     if (seerrError) return <p className="px-8 pt-20 text-sm text-danger">{seerrError}</p>;
-    if (!seerrDetail) return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
+    if (!seerrDetail) return <PageReveal ready={false}>{null}</PageReveal>;
 
     const tv = seerrType === "tv" ? (seerrDetail as SeerrTvDetail) : undefined;
     const existingSeasonStatus = new Map((seerrDetail.mediaInfo?.seasons ?? []).map((s) => [s.seasonNumber, s.status]));
@@ -915,7 +936,7 @@ export default function ItemDetailScreen() {
     });
 
     return (
-      <>
+      <PageReveal ready heroImage={vm.backdropUrl}>
         <div className="flex flex-col gap-12 pb-16">
           <DetailHero vm={vm} busy={false} onTogglePlayed={() => {}} onToggleFavorite={() => {}} />
 
@@ -978,7 +999,7 @@ export default function ItemDetailScreen() {
             }}
           />
         )}
-      </>
+      </PageReveal>
     );
   }
 
@@ -988,10 +1009,10 @@ export default function ItemDetailScreen() {
   }
 
   if (!item) {
-    return <p className="px-8 pt-20 text-text-muted">Loading…</p>;
+    return <PageReveal ready={false}>{null}</PageReveal>;
   }
 
-  const backdropUrl = getJellyfinBackdropUrl(session.api, item);
+  const backdropUrl = getJellyfinBackdropUrl(session.api, item, heroImageWidth());
   const isPlayable = item.Type === BaseItemKind.Movie || item.Type === BaseItemKind.Episode;
   const isSeries = item.Type === BaseItemKind.Series;
   const isSeason = item.Type === BaseItemKind.Season;
@@ -1042,7 +1063,7 @@ export default function ItemDetailScreen() {
   const mediaInfo = isPlayable ? getMediaInfoSummary(item) : undefined;
 
   return (
-    <div className="flex flex-col gap-12 pb-16">
+    <PageReveal ready={detailComplete} heroImage={backdropUrl} className="flex flex-col gap-12 pb-16">
       <DetailHero vm={vm} busy={busy} onTogglePlayed={togglePlayed} onToggleFavorite={toggleFavorite} />
 
       <div className="flex flex-col gap-12 px-14">
@@ -1186,6 +1207,6 @@ export default function ItemDetailScreen() {
           onChanged={refreshAfterSubtitleChange}
         />
       )}
-    </div>
+    </PageReveal>
   );
 }

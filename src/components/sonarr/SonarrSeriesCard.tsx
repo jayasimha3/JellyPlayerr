@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { getSeriesPosterUrl, type SonarrSeries } from "../../lib/sonarr";
 import { getSeriesDownloadStatus } from "../../lib/sonarrLibrary";
+import FadeImage from "../ui/FadeImage";
+import { arrPosterThumbnailUrl } from "../../lib/arrImages";
 
 /**
  * Same 5-state status color key Sonarr's own webUI shows (Continuing /
@@ -47,7 +49,13 @@ export default function SonarrSeriesCard({
           className="absolute inset-0 h-full w-full"
         >
           {posterUrl ? (
-            <img src={posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+            <FadeImage
+              src={arrPosterThumbnailUrl(posterUrl)}
+              fallbackSrc={posterUrl}
+              alt=""
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div className="flex h-full w-full items-center justify-center p-2 text-center text-xs text-text-faint">
               {series.title}
