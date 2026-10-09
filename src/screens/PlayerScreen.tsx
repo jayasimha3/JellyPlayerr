@@ -348,6 +348,7 @@ export default function PlayerScreen() {
             "keep-open": "yes",
             "force-window": "yes",
             speed: playbackSpeedRef.current,
+            "audio-normalize-downmix": settings.normalize_downmix,
             ...buildSubtitleMpvOptions(settings.subtitle_appearance),
           },
           observedProperties: OBSERVED,

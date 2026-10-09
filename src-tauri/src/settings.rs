@@ -34,6 +34,12 @@ pub struct Settings {
     /// in settingsStore.ts, though not enforced here.
     #[serde(default = "default_accent_color")]
     pub accent_color: String,
+    /// Maps to mpv's `audio-normalize-downmix`. When a surround track is
+    /// downmixed to fewer channels, scales the mix so the folded-in channels
+    /// can't clip — noticeably quieter overall (Jellyfin Media Player's
+    /// "Normalize audio" does the same). Off matches mpv's own default.
+    #[serde(default)]
+    pub normalize_downmix: bool,
 }
 
 fn default_skip_intro_outro() -> bool {
@@ -57,6 +63,7 @@ impl Default for Settings {
             subtitle_appearance: SubtitleAppearance::default(),
             skip_intro_outro: default_skip_intro_outro(),
             accent_color: default_accent_color(),
+            normalize_downmix: false,
         }
     }
 }

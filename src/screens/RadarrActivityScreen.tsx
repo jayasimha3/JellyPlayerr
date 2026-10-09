@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import RadarrNotConfigured from "../components/radarr/RadarrNotConfigured";
 import QueueStatusBadge from "../components/arr/QueueStatusBadge";
+import ManualImportModal from "../components/arr/ManualImportModal";
 import Button from "../components/ui/Button";
 import { useRadarrConnection } from "../lib/useRadarrConnection";
 import {
   getQueue,
   removeQueueItem,
   getHistory,
+  getManualImportItems,
+  executeManualImport,
   type RadarrQueueItem,
   type RadarrHistoryRecord,
+  type RadarrManualImportItem,
 } from "../lib/radarr";
 
 function formatSize(bytes: number): string {
@@ -24,10 +28,12 @@ function QueueTable({
   items,
   onRemove,
   removingId,
+  onImport,
 }: {
   items: RadarrQueueItem[];
   onRemove: (item: RadarrQueueItem) => void;
   removingId: number | null;
+  onImport: (item: RadarrQueueItem) => void;
 }) {
   if (items.length === 0) return <p className="text-sm text-text-muted">Nothing downloading right now.</p>;
   return (
@@ -63,14 +69,19 @@ function QueueTable({
                 <QueueStatusBadge status={item.trackedDownloadStatus ?? item.status} statusMessages={item.statusMessages} />
               </td>
               <td className="py-2.5 pr-1 text-right">
-                <Button
-                  variant="danger"
-                  className="px-3 py-1 text-xs"
-                  disabled={removingId === item.id}
-                  onClick={() => onRemove(item)}
-                >
-                  {removingId === item.id ? "Removing…" : "Remove"}
-                </Button>
+                <div className="flex justify-end gap-2">
+                  <Button variant="secondary" className="px-3 py-1 text-xs" onClick={() => onImport(item)}>
+                    Import
+                  </Button>
+                  <Button
+                    variant="danger"
+                    className="px-3 py-1 text-xs"
+                    disabled={removingId === item.id}
+                    onClick={() => onRemove(item)}
+                  >
+                    {removingId === item.id ? "Removing…" : "Remove"}
+                  </Button>
+                </div>
               </td>
             </tr>
           );
@@ -118,6 +129,7 @@ export default function RadarrActivityScreen() {
   const [history, setHistory] = useState<RadarrHistoryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const [importItem, setImportItem] = useState<RadarrQueueItem | null>(null);
 
   useEffect(() => {
     if (!connection) return;
@@ -186,7 +198,12 @@ export default function RadarrActivityScreen() {
           (queue === null ? (
             <p className="text-sm text-text-muted">Loading…</p>
           ) : (
-            <QueueTable items={queue} onRemove={handleRemoveQueueItem} removingId={removingId} />
+            <QueueTable
+              items={queue}
+              onRemove={handleRemoveQueueItem}
+              removingId={removingId}
+              onImport={setImportItem}
+            />
           ))}
         {tab === "history" &&
           (history === null ? (
@@ -195,6 +212,36 @@ export default function RadarrActivityScreen() {
             <HistoryTable records={history} />
           ))}
       </div>
+
+      {importItem && connection && importItem.downloadId && (
+        <ManualImportModal<RadarrManualImportItem>
+          title={movieLabel(importItem)}
+          downloadId={importItem.downloadId}
+          getItems={(downloadId) => getManualImportItems(connection.baseUrl, connection.apiKey, downloadId)}
+          executeImport={(files, importMode) =>
+            executeManualImport(connection.baseUrl, connection.apiKey, files, importMode)
+          }
+          renderMatch={(file) => file.movie?.title ?? "Unmatched"}
+          toCommandFile={(file) => ({
+            id: file.id,
+            path: file.path,
+            folderName: file.folderName,
+            movieId: file.movie?.id,
+            movieFileId: file.movieFileId,
+            quality: file.quality,
+            languages: file.languages,
+            releaseGroup: file.releaseGroup,
+            downloadId: file.downloadId,
+            indexerFlags: file.indexerFlags,
+          })}
+          onClose={() => setImportItem(null)}
+          onImported={() => {
+            getQueue(connection.baseUrl, connection.apiKey)
+              .then((data) => setQueue(data.records))
+              .catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 }

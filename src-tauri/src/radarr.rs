@@ -265,6 +265,74 @@ pub async fn radarr_grab_release(
     post(&base_url, &api_key, "/release", release).await
 }
 
+// --- Manual import ---
+
+/// `GET /manualimport?downloadId=` — mirrors sonarr_get_manual_import_items;
+/// each item's detected match is a `movie` (Radarr is flatter than Sonarr's
+/// series/episode model) instead of series/episode.
+#[tauri::command]
+pub async fn radarr_get_manual_import_items(
+    base_url: String,
+    api_key: String,
+    download_id: String,
+) -> Result<Value, RadarrApiError> {
+    get(
+        &base_url,
+        &api_key,
+        "/manualimport",
+        &[
+            ("downloadId", download_id),
+            ("filterExistingFiles", "false".to_string()),
+        ],
+    )
+    .await
+}
+
+/// Mirrors sonarr_execute_manual_import, including the post-queue status
+/// polling — `POST /command` only queues the job, so a 200 here doesn't
+/// mean the import actually succeeded.
+#[tauri::command]
+pub async fn radarr_execute_manual_import(
+    base_url: String,
+    api_key: String,
+    files: Vec<Value>,
+    import_mode: String,
+) -> Result<Value, RadarrApiError> {
+    let queued = post(
+        &base_url,
+        &api_key,
+        "/command",
+        serde_json::json!({ "name": "ManualImport", "files": files, "importMode": import_mode }),
+    )
+    .await?;
+
+    let command_id = queued
+        .get("id")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| RadarrApiError::Other("Radarr didn't return a command id for the import.".into()))?;
+
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let status = get(&base_url, &api_key, &format!("/command/{command_id}"), &[]).await?;
+        match status.get("status").and_then(Value::as_str) {
+            Some("completed") => return Ok(status),
+            Some("failed") | Some("aborted") | Some("cancelled") => {
+                let message = status
+                    .get("exception")
+                    .and_then(Value::as_str)
+                    .or_else(|| status.get("message").and_then(Value::as_str))
+                    .unwrap_or("Radarr could not complete the import.");
+                return Err(RadarrApiError::Other(message.to_string()));
+            }
+            _ => continue,
+        }
+    }
+
+    Err(RadarrApiError::Other(
+        "Import is taking longer than expected — check Radarr's Activity queue.".into(),
+    ))
+}
+
 // --- Queue / history (activity) ---
 
 #[tauri::command]

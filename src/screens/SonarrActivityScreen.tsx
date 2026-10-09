@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import SonarrNotConfigured from "../components/sonarr/SonarrNotConfigured";
 import QueueStatusBadge from "../components/arr/QueueStatusBadge";
+import ManualImportModal from "../components/arr/ManualImportModal";
 import Button from "../components/ui/Button";
 import { useSonarrConnection } from "../lib/useSonarrConnection";
 import {
   getQueue,
   removeQueueItem,
   getHistory,
+  getManualImportItems,
+  executeManualImport,
   type SonarrQueueItem,
   type SonarrHistoryRecord,
+  type SonarrManualImportItem,
 } from "../lib/sonarr";
 
 function formatSize(bytes: number): string {
@@ -25,10 +29,12 @@ function QueueTable({
   items,
   onRemove,
   removingId,
+  onImport,
 }: {
   items: SonarrQueueItem[];
   onRemove: (item: SonarrQueueItem) => void;
   removingId: number | null;
+  onImport: (item: SonarrQueueItem) => void;
 }) {
   if (items.length === 0) return <p className="text-sm text-text-muted">Nothing downloading right now.</p>;
   return (
@@ -64,14 +70,19 @@ function QueueTable({
                 <QueueStatusBadge status={item.trackedDownloadStatus ?? item.status} statusMessages={item.statusMessages} />
               </td>
               <td className="py-2.5 pr-1 text-right">
-                <Button
-                  variant="danger"
-                  className="px-3 py-1 text-xs"
-                  disabled={removingId === item.id}
-                  onClick={() => onRemove(item)}
-                >
-                  {removingId === item.id ? "Removing…" : "Remove"}
-                </Button>
+                <div className="flex justify-end gap-2">
+                  <Button variant="secondary" className="px-3 py-1 text-xs" onClick={() => onImport(item)}>
+                    Import
+                  </Button>
+                  <Button
+                    variant="danger"
+                    className="px-3 py-1 text-xs"
+                    disabled={removingId === item.id}
+                    onClick={() => onRemove(item)}
+                  >
+                    {removingId === item.id ? "Removing…" : "Remove"}
+                  </Button>
+                </div>
               </td>
             </tr>
           );
@@ -119,6 +130,7 @@ export default function SonarrActivityScreen() {
   const [history, setHistory] = useState<SonarrHistoryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const [importItem, setImportItem] = useState<SonarrQueueItem | null>(null);
 
   useEffect(() => {
     if (!connection) return;
@@ -187,7 +199,12 @@ export default function SonarrActivityScreen() {
           (queue === null ? (
             <p className="text-sm text-text-muted">Loading…</p>
           ) : (
-            <QueueTable items={queue} onRemove={handleRemoveQueueItem} removingId={removingId} />
+            <QueueTable
+              items={queue}
+              onRemove={handleRemoveQueueItem}
+              removingId={removingId}
+              onImport={setImportItem}
+            />
           ))}
         {tab === "history" &&
           (history === null ? (
@@ -196,6 +213,45 @@ export default function SonarrActivityScreen() {
             <HistoryTable records={history} />
           ))}
       </div>
+
+      {importItem && connection && importItem.downloadId && (
+        <ManualImportModal<SonarrManualImportItem>
+          title={episodeLabel(importItem)}
+          downloadId={importItem.downloadId}
+          getItems={(downloadId) => getManualImportItems(connection.baseUrl, connection.apiKey, downloadId)}
+          executeImport={(files, importMode) =>
+            executeManualImport(connection.baseUrl, connection.apiKey, files, importMode)
+          }
+          renderMatch={(file) =>
+            file.series && file.episodes && file.episodes.length > 0
+              ? `${file.series.title} · S${file.episodes[0].seasonNumber}E${file.episodes
+                  .map((e) => e.episodeNumber)
+                  .join("E")}`
+              : "Unmatched"
+          }
+          toCommandFile={(file) => ({
+            id: file.id,
+            path: file.path,
+            folderName: file.folderName,
+            seriesId: file.series?.id,
+            seasonNumber: file.seasonNumber,
+            episodeIds: file.episodes?.map((e) => e.id) ?? [],
+            episodeFileId: file.episodeFileId,
+            quality: file.quality,
+            languages: file.languages,
+            releaseGroup: file.releaseGroup,
+            downloadId: file.downloadId,
+            indexerFlags: file.indexerFlags,
+            releaseType: file.releaseType,
+          })}
+          onClose={() => setImportItem(null)}
+          onImported={() => {
+            getQueue(connection.baseUrl, connection.apiKey)
+              .then((data) => setQueue(data.records))
+              .catch(() => {});
+          }}
+        />
+      )}
     </div>
   );
 }

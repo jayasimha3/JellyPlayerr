@@ -41,7 +41,11 @@
       </svg>
     </div>
     <style>
-      html, body {
+      /* body only, never html: PlayerScreen clears body's background
+         (body.player-active) so mpv's native window shows through the
+         transparent webview. An opaque html background would keep the
+         canvas painted over the video. */
+      body {
         background: #0d0b0a;
       }
       #splash {

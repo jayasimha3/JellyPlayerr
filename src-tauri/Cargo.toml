@@ -30,7 +30,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # system OpenSSL dependency on Windows, matching how the rest of this app's
 # deps stay dependency-light for packaging.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 
 # Raw Win32 for fullscreen_fix.rs's main-window subclass. Pinned to the
 # same 0.62 line tauri/tao/wry already lock, so this adds no second copy of

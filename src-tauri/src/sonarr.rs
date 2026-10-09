@@ -379,6 +379,85 @@ pub async fn sonarr_grab_release(
     post(&base_url, &api_key, "/release", release).await
 }
 
+// --- Manual import ---
+
+/// `GET /manualimport?downloadId=` — the files Sonarr found inside a given
+/// queue item's download folder, each with its already-detected
+/// series/episode/quality guess. `filterExistingFiles=false` because a
+/// queue item being manually imported is by definition not imported yet,
+/// but Sonarr's own default would otherwise hide files it thinks are
+/// already-imported duplicates.
+#[tauri::command]
+pub async fn sonarr_get_manual_import_items(
+    base_url: String,
+    api_key: String,
+    download_id: String,
+) -> Result<Value, SonarrApiError> {
+    get(
+        &base_url,
+        &api_key,
+        "/manualimport",
+        &[
+            ("downloadId", download_id),
+            ("filterExistingFiles", "false".to_string()),
+        ],
+    )
+    .await
+}
+
+/// Commits a manual import: `files` is the (frontend-filtered) subset of
+/// `ManualImportResource` items from `sonarr_get_manual_import_items`, sent
+/// back as-is — same round-trip shape as `sonarr_grab_release`. `importMode`
+/// is Sonarr's own "move" vs "copy" choice (mirrors the web UI's dialog).
+///
+/// `POST /command` only *queues* the job and returns immediately with
+/// status "queued"/"started" — a 200 here says nothing about whether the
+/// import actually succeeded. So this polls `GET /command/{id}` until
+/// Sonarr reports a terminal status, same as its own web UI does, and
+/// surfaces a failure (status "failed", with Sonarr's `exception` message)
+/// as a real error instead of a silent no-op.
+#[tauri::command]
+pub async fn sonarr_execute_manual_import(
+    base_url: String,
+    api_key: String,
+    files: Vec<Value>,
+    import_mode: String,
+) -> Result<Value, SonarrApiError> {
+    let queued = post(
+        &base_url,
+        &api_key,
+        "/command",
+        serde_json::json!({ "name": "ManualImport", "files": files, "importMode": import_mode }),
+    )
+    .await?;
+
+    let command_id = queued
+        .get("id")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| SonarrApiError::Other("Sonarr didn't return a command id for the import.".into()))?;
+
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let status = get(&base_url, &api_key, &format!("/command/{command_id}"), &[]).await?;
+        match status.get("status").and_then(Value::as_str) {
+            Some("completed") => return Ok(status),
+            Some("failed") | Some("aborted") | Some("cancelled") => {
+                let message = status
+                    .get("exception")
+                    .and_then(Value::as_str)
+                    .or_else(|| status.get("message").and_then(Value::as_str))
+                    .unwrap_or("Sonarr could not complete the import.");
+                return Err(SonarrApiError::Other(message.to_string()));
+            }
+            _ => continue,
+        }
+    }
+
+    Err(SonarrApiError::Other(
+        "Import is taking longer than expected — check Sonarr's Activity queue.".into(),
+    ))
+}
+
 // --- Queue / history (activity) ---
 
 #[tauri::command]

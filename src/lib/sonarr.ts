@@ -196,6 +196,7 @@ export interface SonarrQueueItem {
   trackedDownloadState?: string;
   statusMessages?: { title: string; messages: string[] }[];
   protocol?: string;
+  downloadId?: string;
   [key: string]: unknown;
 }
 
@@ -215,6 +216,28 @@ export interface SonarrHistoryRecord {
 export interface SonarrHistoryPage {
   records: SonarrHistoryRecord[];
   totalRecords: number;
+}
+
+/** One candidate file from `GET /manualimport` for a given queue item's download. */
+export interface SonarrManualImportItem {
+  id: number;
+  path: string;
+  relativePath?: string;
+  folderName?: string;
+  name?: string;
+  size: number;
+  series?: { id: number; title: string };
+  seasonNumber?: number;
+  episodes?: { id: number; seasonNumber: number; episodeNumber: number; title: string }[];
+  episodeFileId?: number;
+  quality?: { quality: { name: string } };
+  languages?: { id: number; name: string }[];
+  releaseGroup?: string;
+  downloadId?: string;
+  indexerFlags?: number;
+  releaseType?: string;
+  rejections?: { reason: string }[];
+  [key: string]: unknown;
 }
 
 export interface SonarrCalendarEntry {
@@ -363,6 +386,28 @@ export function getReleasesForEpisode(
 
 export function grabRelease(baseUrl: string, apiKey: string, release: SonarrRelease): Promise<unknown> {
   return call("sonarr_grab_release", { baseUrl, apiKey, release });
+}
+
+export function getManualImportItems(
+  baseUrl: string,
+  apiKey: string,
+  downloadId: string,
+): Promise<SonarrManualImportItem[]> {
+  return call("sonarr_get_manual_import_items", { baseUrl, apiKey, downloadId });
+}
+
+/**
+ * `files` must already be in the `/command` ManualImport executor's shape
+ * (flat `seriesId`/`episodeIds`, not the nested `series`/`episodes` objects
+ * `getManualImportItems` returns) — see ManualImportModal's `toCommandFile`.
+ */
+export function executeManualImport(
+  baseUrl: string,
+  apiKey: string,
+  files: Record<string, unknown>[],
+  importMode: "move" | "copy" = "move",
+): Promise<unknown> {
+  return call("sonarr_execute_manual_import", { baseUrl, apiKey, files, importMode });
 }
 
 export function getQueue(baseUrl: string, apiKey: string): Promise<{ records: SonarrQueueItem[] }> {

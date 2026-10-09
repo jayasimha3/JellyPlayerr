@@ -18,7 +18,7 @@
         "minWidth": 480,
         "minHeight": 360,
         "transparent": false,
-        "backgroundColor": "#0d0b0a",
+        "backgroundColor": "#00000000",
         "decorations": false,
         "shadow": false,
         "visible": false

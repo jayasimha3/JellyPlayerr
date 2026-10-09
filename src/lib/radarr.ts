@@ -145,6 +145,7 @@ export interface RadarrQueueItem {
   trackedDownloadState?: string;
   statusMessages?: { title: string; messages: string[] }[];
   protocol?: string;
+  downloadId?: string;
   [key: string]: unknown;
 }
 
@@ -162,6 +163,25 @@ export interface RadarrHistoryRecord {
 export interface RadarrHistoryPage {
   records: RadarrHistoryRecord[];
   totalRecords: number;
+}
+
+/** One candidate file from `GET /manualimport` for a given queue item's download. */
+export interface RadarrManualImportItem {
+  id: number;
+  path: string;
+  relativePath?: string;
+  folderName?: string;
+  name?: string;
+  size: number;
+  movie?: { id: number; title: string };
+  movieFileId?: number;
+  quality?: { quality: { name: string } };
+  languages?: { id: number; name: string }[];
+  releaseGroup?: string;
+  downloadId?: string;
+  indexerFlags?: number;
+  rejections?: { reason: string }[];
+  [key: string]: unknown;
 }
 
 export interface RadarrCalendarEntry {
@@ -259,6 +279,28 @@ export function getReleasesForMovie(
 
 export function grabRelease(baseUrl: string, apiKey: string, release: RadarrRelease): Promise<unknown> {
   return call("radarr_grab_release", { baseUrl, apiKey, release });
+}
+
+export function getManualImportItems(
+  baseUrl: string,
+  apiKey: string,
+  downloadId: string,
+): Promise<RadarrManualImportItem[]> {
+  return call("radarr_get_manual_import_items", { baseUrl, apiKey, downloadId });
+}
+
+/**
+ * `files` must already be in the `/command` ManualImport executor's shape
+ * (flat `movieId`, not the nested `movie` object `getManualImportItems`
+ * returns) — see ManualImportModal's `toCommandFile`.
+ */
+export function executeManualImport(
+  baseUrl: string,
+  apiKey: string,
+  files: Record<string, unknown>[],
+  importMode: "move" | "copy" = "move",
+): Promise<unknown> {
+  return call("radarr_execute_manual_import", { baseUrl, apiKey, files, importMode });
 }
 
 export function getQueue(baseUrl: string, apiKey: string): Promise<{ records: RadarrQueueItem[] }> {

@@ -173,24 +173,24 @@ pub async fn prowlarr_get_indexer_status(base_url: String, api_key: String) -> R
     get(&base_url, &api_key, "/indexerstatus").await
 }
 
-/// `POST /indexer/test/{id}` — tests one indexer live and returns Prowlarr's
+/// `POST /indexer/test` — tests one indexer live and returns Prowlarr's
 /// validation result (empty body/array on success, a list of field-level
-/// errors otherwise). Uses test_client's longer timeout, same reasoning as
-/// Sonarr's interactive-search release fetch.
+/// errors otherwise). Unlike Sonarr/Radarr's "test download client" style
+/// calls, Prowlarr's test action takes no id in the URL at all — it's bound
+/// to `[FromBody] TProviderResource`, so the full indexer definition (as
+/// returned by `GET /indexer/{id}`) has to be sent as the POST body, or
+/// ASP.NET's routing treats the id-shaped path as a 405 against the
+/// GET/PUT/DELETE-only `/indexer/{id}` route instead of ever reaching Test().
+/// Uses test_client's longer timeout, same reasoning as Sonarr's
+/// interactive-search release fetch.
 #[tauri::command]
 pub async fn prowlarr_test_indexer(
     base_url: String,
     api_key: String,
     indexer_id: i64,
 ) -> Result<Value, ProwlarrApiError> {
-    post(
-        test_client,
-        &base_url,
-        &api_key,
-        &format!("/indexer/test/{indexer_id}"),
-        Value::Null,
-    )
-    .await
+    let definition = get(&base_url, &api_key, &format!("/indexer/{indexer_id}")).await?;
+    post(test_client, &base_url, &api_key, "/indexer/test", definition).await
 }
 
 /// `POST /indexer/testall` — tests every indexer at once; Prowlarr fans this

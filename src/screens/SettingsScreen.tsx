@@ -490,6 +490,22 @@ function PlaybackSection() {
               </p>
             </div>
 
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={settings.normalize_downmix}
+                  onChange={(e) => persist({ ...settings, normalize_downmix: e.currentTarget.checked })}
+                />
+                Normalize surround audio when downmixing to stereo
+              </label>
+              <p className="text-xs text-text-faint">
+                Prevents clipping when 5.1/7.1 audio is played on stereo speakers or headphones, but
+                makes it quieter — matches Jellyfin Media Player's "Normalize audio". Takes effect on
+                the next video you play.
+              </p>
+            </div>
+
             <p className="text-xs text-text-faint" aria-live="polite">
               {saveState === "saving" && "Saving…"}
               {saveState === "saved" && "Saved."}

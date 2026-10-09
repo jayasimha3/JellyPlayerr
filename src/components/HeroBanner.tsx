@@ -69,6 +69,10 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
   // own — mirrors the breadcrumb on ItemDetailScreen.
   const detailId = item.Type === BaseItemKind.Episode ? item.SeriesId ?? item.Id : item.Id;
   const tag = item.Type === BaseItemKind.Episode ? episodeTag(item) : undefined;
+  // The big title is the show for episodes, so surface the episode's own
+  // name underneath — skipped when it's missing or just repeats the show.
+  const episodeTitle =
+    item.Type === BaseItemKind.Episode && item.Name && item.Name !== title ? item.Name : undefined;
   const progress = item.UserData?.PlayedPercentage;
   const overview = item.Overview;
 
@@ -113,6 +117,9 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
           <h1 className="font-serif text-[2.75rem] font-semibold leading-[1.05] tracking-tight text-text">
             {title}
           </h1>
+        )}
+        {episodeTitle && (
+          <p className="-mt-2 font-serif text-xl font-medium leading-snug text-text/85 line-clamp-1">{episodeTitle}</p>
         )}
         {overview && (
           <p className="max-w-lg text-[15px] leading-relaxed text-text-muted/90 line-clamp-2">{overview}</p>

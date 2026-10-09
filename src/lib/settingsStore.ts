@@ -44,6 +44,8 @@ export interface AppSettings {
   skip_intro_outro: boolean;
   /** UI accent color as "#RRGGBB" — one of ACCENT_COLOR_PRESETS. Applied to --color-accent (see applyAccentColor). */
   accent_color: string;
+  /** mpv audio-normalize-downmix — scales a surround-to-stereo downmix down so it can't clip (quieter overall). */
+  normalize_downmix: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   subtitle_appearance: DEFAULT_SUBTITLE_APPEARANCE,
   skip_intro_outro: true,
   accent_color: "#d7a765",
+  normalize_downmix: false,
 };
 
 /** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */

@@ -45,13 +45,13 @@ export default function QueueStatusBadge({ status, statusMessages }: QueueStatus
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-50 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-bg p-3 text-left shadow-2xl">
+          <div className="absolute right-0 top-full z-50 mt-1.5 w-max max-w-[22rem] whitespace-normal rounded-lg border border-border bg-bg p-3 text-left shadow-2xl">
             {statusMessages!.map((sm, i) => (
               <div key={i} className={i > 0 ? "mt-2" : ""}>
-                {sm.title && <p className="break-words text-xs font-medium text-text">{sm.title}</p>}
+                {sm.title && <p className="[overflow-wrap:anywhere] text-xs font-medium text-text">{sm.title}</p>}
                 <ul className="mt-0.5 list-disc pl-4">
                   {sm.messages.map((m, j) => (
-                    <li key={j} className="break-words text-xs text-text-muted">{m}</li>
+                    <li key={j} className="[overflow-wrap:anywhere] text-xs text-text-muted">{m}</li>
                   ))}
                 </ul>
               </div>

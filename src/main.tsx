@@ -18,6 +18,10 @@ requestAnimationFrame(() => {
     getCurrentWindow()
       .show()
       .catch(() => {});
-    document.getElementById("splash")?.classList.add("splash-hidden");
+    const splash = document.getElementById("splash");
+    if (splash) {
+      splash.addEventListener("transitionend", () => splash.remove(), { once: true });
+      splash.classList.add("splash-hidden");
+    }
   });
 });
