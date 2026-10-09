@@ -255,6 +255,11 @@ export function search(baseUrl: string, apiKey: string, query: string): Promise<
   return call("seerr_search", { baseUrl, apiKey, query });
 }
 
+/** Seerr's "Trending" discover feed (TMDB weekly trending) — mixed movies/TV/people, same shape as search. */
+export function getTrending(baseUrl: string, apiKey: string, page = 1): Promise<SeerrSearchResponse> {
+  return call("seerr_get_trending", { baseUrl, apiKey, page });
+}
+
 export function getMovieDetails(baseUrl: string, apiKey: string, tmdbId: number): Promise<SeerrMovieDetail> {
   return call("seerr_get_movie_details", { baseUrl, apiKey, tmdbId });
 }

@@ -8,6 +8,7 @@ import { FullBleedContext } from "../lib/FullBleedContext";
 import { PageLoadingContext } from "../lib/PageLoadingContext";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
+import SeerrIcon from "./seerr/SeerrIcon";
 import OverlayScrollbar from "./ui/OverlayScrollbar";
 
 interface NavItem {
@@ -71,12 +72,7 @@ const REQUESTS_NAV_ITEM: NavItem = {
   to: "/requests",
   label: "Requests",
   activeMatch: (path) => path.startsWith("/requests"),
-  icon: (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M9 12l2 2 4-4" />
-      <circle cx="12" cy="12" r="9" />
-    </svg>
-  ),
+  icon: <SeerrIcon />,
 };
 
 /**

@@ -72,6 +72,19 @@ pub async fn seerr_search(
     get(&base_url, &api_key, &path, &[]).await
 }
 
+/// TMDB's weekly trending movies + TV (+ people), the same feed behind
+/// Seerr's own "Trending" discover row. Same result shape as `/search`,
+/// `mediaInfo` included.
+#[tauri::command]
+pub async fn seerr_get_trending(
+    base_url: String,
+    api_key: String,
+    page: Option<u32>,
+) -> Result<Value, SeerrApiError> {
+    let page = page.unwrap_or(1).to_string();
+    get(&base_url, &api_key, "/discover/trending", &[("page", page)]).await
+}
+
 /// Strict RFC 3986 component encoding: everything but unreserved
 /// characters becomes `%XX` (spaces → `%20`, never `+`).
 fn percent_encode_component(s: &str) -> String {

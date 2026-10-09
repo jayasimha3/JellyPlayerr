@@ -100,6 +100,7 @@ pub fn run() {
             radarr::radarr_create_tag,
             seerr::seerr_test_connection,
             seerr::seerr_search,
+            seerr::seerr_get_trending,
             seerr::seerr_get_movie_details,
             seerr::seerr_get_tv_details,
             seerr::seerr_get_tv_season_details,

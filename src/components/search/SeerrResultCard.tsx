@@ -14,6 +14,9 @@ function statusLabel(status: SeerrMediaStatus | undefined): string | null {
       return "Processing";
     case SeerrMediaStatus.PartiallyAvailable:
       return "Partially available";
+    // Search filters these out, but Home's Trending shelf shows them.
+    case SeerrMediaStatus.Available:
+      return "Available";
     default:
       return null;
   }
@@ -33,10 +36,16 @@ export default function SeerrResultCard({ result }: SeerrResultCardProps) {
   const year = date ? date.slice(0, 4) : undefined;
   const posterUrl = getPosterUrl(result.posterPath, 342);
   const label = statusLabel(result.mediaInfo?.status);
+  // Seerr records the Jellyfin item id once it has matched a title to the
+  // library — open that (playable) detail page instead of the TMDB one.
+  const jellyfinId = result.mediaInfo?.jellyfinMediaId;
+  const target = typeof jellyfinId === "string" && jellyfinId
+    ? `/item/${jellyfinId}`
+    : `/seerr/${result.mediaType}/${result.id}`;
 
   return (
     <button
-      onClick={() => navigate(`/seerr/${result.mediaType}/${result.id}`)}
+      onClick={() => navigate(target)}
       className="group flex w-36 flex-shrink-0 flex-col gap-2 text-left transition-transform duration-150 ease-out hover:scale-[1.05] sm:w-40"
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 hover:shadow-xl hover:shadow-black/40 hover:ring-accent">

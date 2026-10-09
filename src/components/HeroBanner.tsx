@@ -92,7 +92,7 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
     resumable && runtimeTicks ? formatRuntime(runtimeTicks - (positionTicks ?? 0)) : undefined;
 
   return (
-    <div className="relative h-[36rem] overflow-hidden">
+    <div className="relative h-[32rem] overflow-hidden">
       {backdropUrl ? (
         // object-top keeps the crop anchored to the top of the source image
         // (where the subject usually is) rather than center — this hero box
@@ -106,7 +106,7 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/35 to-bg/15" />
       <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/35 to-transparent" />
 
-      <div className="absolute bottom-16 left-14 flex max-w-xl flex-col gap-4">
+      <div className="absolute bottom-11 left-14 flex max-w-xl flex-col gap-3.5">
         <div className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
           <span>{eyebrow}</span>
           {tag && (
