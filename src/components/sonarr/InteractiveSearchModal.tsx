@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { getReleasesForEpisode, grabRelease, type SonarrRelease } from "../../lib/sonarr";
-import OverlayScrollbar from "../ui/OverlayScrollbar";
 
 function formatSize(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
@@ -183,7 +182,7 @@ export default function InteractiveSearchModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[96vw] flex-col gap-4 rounded-xl border border-border bg-bg p-6 shadow-2xl 2xl:w-[88vw]"
+        className="flex max-h-[85vh] w-[96vw] flex-col gap-4 overflow-hidden rounded-xl border border-border bg-bg p-6 shadow-2xl 2xl:w-[88vw]"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -210,7 +209,7 @@ export default function InteractiveSearchModal({
         )}
 
         {releases && releases.length > 0 && (
-          <OverlayScrollbar className="h-full">
+          <div className="h-full min-h-0 flex-1 overflow-y-auto">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-bg uppercase tracking-wide text-text-faint">
                 <tr>
@@ -319,7 +318,7 @@ export default function InteractiveSearchModal({
                 ))}
               </tbody>
             </table>
-          </OverlayScrollbar>
+          </div>
         )}
       </div>
     </div>

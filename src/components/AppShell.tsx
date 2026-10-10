@@ -329,7 +329,7 @@ export default function AppShell() {
                 <input
                   value={searchTerm}
                   onChange={(e) => handleSearchChange(e.currentTarget.value)}
-                  placeholder="Search movies, shows, people…"
+                  placeholder="Search movies, shows…"
                   className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
                 />
                 {searchTerm && (

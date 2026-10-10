@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import Button from "../ui/Button";
-import OverlayScrollbar from "../ui/OverlayScrollbar";
 
 interface ManualImportFile {
   id: number;
@@ -110,7 +109,7 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-[80vw] max-w-3xl flex-col gap-4 rounded-xl border border-border bg-bg p-6 shadow-2xl"
+        className="flex max-h-[85vh] w-[80vw] max-w-3xl flex-col gap-4 overflow-hidden rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -135,7 +134,7 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
         )}
 
         {items && items.length > 0 && (
-          <OverlayScrollbar className="h-full" wrapperClassName="min-h-0 max-h-[55vh] flex-1">
+          <div className="h-full min-h-0 max-h-[55vh] flex-1 overflow-y-auto">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-bg uppercase tracking-wide text-text-faint">
                 <tr>
@@ -189,7 +188,7 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
                 ))}
               </tbody>
             </table>
-          </OverlayScrollbar>
+          </div>
         )}
 
         {importError && <p className="text-sm text-danger">{importError}</p>}

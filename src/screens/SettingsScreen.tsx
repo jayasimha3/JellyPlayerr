@@ -138,7 +138,7 @@ function AboutFooter() {
   return (
     <div className="mt-auto flex flex-col items-center gap-0.5 pt-10 text-center">
       <p className="text-xs font-medium text-text-muted">JellyPlayerr{version ? ` v${version}` : ""}</p>
-      <p className="text-xs text-text-faint">A dedicated Jellyfin client built with Tauri.</p>
+      <p className="text-xs text-text-faint">A dedicated Jellyfin client with arr stack integration.</p>
     </div>
   );
 }

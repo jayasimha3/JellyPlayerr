@@ -1,7 +1,7 @@
 [package]
 name = "jellyplayerr"
-version = "0.1.0"
-description = "JellyPlayerr - a native Jellyfin client"
+version = "1.0.1"
+description = "A dedicated Jellyfin client with arr stack integration"
 authors = ["ankit"]
 edition = "2021"
 
