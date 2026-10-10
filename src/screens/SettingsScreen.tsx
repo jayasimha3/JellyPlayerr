@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import PlaybackSection from "../components/settings/PlaybackSection";
 import SubtitleAppearanceSection from "../components/settings/SubtitleAppearanceSection";
-import AppearanceSection from "../components/settings/AppearanceSection";
+import ClientSettingsSection from "../components/settings/ClientSettingsSection";
 import ServerConnectionsSection from "../components/settings/ServerConnectionsSection";
 import AccountSection from "../components/settings/AccountSection";
 
@@ -29,7 +29,7 @@ import AccountSection from "../components/settings/AccountSection";
  * the menu rather than a subsection.
  */
 
-type SectionId = "playback" | "subtitles" | "appearance" | "connections" | "account";
+type SectionId = "playback" | "subtitles" | "client" | "connections" | "account";
 
 interface SectionDef {
   id: SectionId;
@@ -61,9 +61,9 @@ const SECTIONS: SectionDef[] = [
     ),
   },
   {
-    id: "appearance",
-    title: "Appearance",
-    description: "Pick the app's accent color.",
+    id: "client",
+    title: "Client settings",
+    description: "Accent color, Home screen rows, local playback fallbacks, and watchlist management — all local to this install.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <circle cx="12" cy="12" r="8.5" />
@@ -173,8 +173,8 @@ export default function SettingsScreen() {
         <PlaybackSection />
       ) : active === "subtitles" ? (
         <SubtitleAppearanceSection />
-      ) : active === "appearance" ? (
-        <AppearanceSection />
+      ) : active === "client" ? (
+        <ClientSettingsSection />
       ) : active === "connections" ? (
         <ServerConnectionsSection />
       ) : (

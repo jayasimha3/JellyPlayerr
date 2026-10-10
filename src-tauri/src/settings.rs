@@ -40,6 +40,35 @@ pub struct Settings {
     /// "Normalize audio" does the same). Off matches mpv's own default.
     #[serde(default)]
     pub normalize_downmix: bool,
+    /// Whether Home shows the watchlist panel beside Next Up. Off by
+    /// default — the watchlist is an opt-in feature, so its Home presence
+    /// should be too.
+    #[serde(default)]
+    pub home_show_watchlist: bool,
+    /// Whether Home shows the Sonarr/Radarr Coming Up / Recently Imported
+    /// row. On by default, matching the row's existing behavior.
+    #[serde(default = "default_true")]
+    pub home_show_arr_activity: bool,
+    /// Whether Home shows the Seerr Trending shelf. On by default, matching
+    /// the shelf's existing behavior.
+    #[serde(default = "default_true")]
+    pub home_show_trending: bool,
+    /// Whether the watchlist feature (Home panel, Library section, and the
+    /// bookmark toggle on item detail pages) is shown at all. On by default.
+    /// Turning this off does NOT clear the watchlist stored in the user's
+    /// Jellyfin preferences — see watchlist.ts's clearWatchlist for that.
+    #[serde(default = "default_true")]
+    pub watchlist_enabled: bool,
+    /// Whether the "Add to favorites" heart button shows on item detail
+    /// pages. Off by default — distinct from watchlist_enabled's default
+    /// since favoriting duplicates what the watchlist already does for
+    /// most users' purposes.
+    #[serde(default)]
+    pub favorite_button_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_skip_intro_outro() -> bool {
@@ -64,6 +93,11 @@ impl Default for Settings {
             skip_intro_outro: default_skip_intro_outro(),
             accent_color: default_accent_color(),
             normalize_downmix: false,
+            home_show_watchlist: false,
+            home_show_arr_activity: default_true(),
+            home_show_trending: default_true(),
+            watchlist_enabled: default_true(),
+            favorite_button_enabled: false,
         }
     }
 }

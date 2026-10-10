@@ -46,6 +46,21 @@ export interface AppSettings {
   accent_color: string;
   /** mpv audio-normalize-downmix — scales a surround-to-stereo downmix down so it can't clip (quieter overall). */
   normalize_downmix: boolean;
+  /** Show the watchlist panel beside Next Up on Home. Off by default — the watchlist itself is opt-in. */
+  home_show_watchlist: boolean;
+  /** Show the Sonarr/Radarr Coming Up / Recently Imported row on Home. */
+  home_show_arr_activity: boolean;
+  /** Show the Seerr Trending shelf on Home. */
+  home_show_trending: boolean;
+  /**
+   * Whether the watchlist feature (Home panel, Library section, and the
+   * bookmark toggle on item detail pages) is shown at all. Turning this off
+   * does NOT clear the watchlist stored in the user's Jellyfin preferences
+   * — see watchlist.ts's clearWatchlist for that.
+   */
+  watchlist_enabled: boolean;
+  /** Show the "Add to favorites" heart button on item detail pages. Off by default. */
+  favorite_button_enabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -56,6 +71,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   skip_intro_outro: true,
   accent_color: "#d7a765",
   normalize_downmix: false,
+  home_show_watchlist: false,
+  home_show_arr_activity: true,
+  home_show_trending: true,
+  watchlist_enabled: true,
+  favorite_button_enabled: false,
 };
 
 /** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */

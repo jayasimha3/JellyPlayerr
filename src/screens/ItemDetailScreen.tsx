@@ -18,6 +18,7 @@ import RadarrInteractiveSearchModal from "../components/radarr/InteractiveSearch
 import { useAuth } from "../lib/AuthContext";
 import { useWatchlist } from "../lib/WatchlistContext";
 import { entryKey, watchlistKindOf, type WatchlistEntry, type WatchlistKind } from "../lib/watchlist";
+import { getSettings, DEFAULT_SETTINGS } from "../lib/settingsStore";
 import { formatEndTime, formatRuntime, joinMeta } from "../lib/format";
 import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
@@ -402,11 +403,13 @@ function DetailHero({
   busy,
   onTogglePlayed,
   onToggleFavorite,
+  favoriteButtonEnabled,
 }: {
   vm: DetailViewModel;
   busy: boolean;
   onTogglePlayed: () => void;
   onToggleFavorite: () => void;
+  favoriteButtonEnabled: boolean;
 }) {
   return (
     <div className="relative h-[32rem] flex-shrink-0 overflow-hidden">
@@ -523,16 +526,18 @@ function DetailHero({
 
           {vm.showUserDataActions && (
             <>
-              <IconButton
-                active={vm.isFavorite}
-                onClick={onToggleFavorite}
-                disabled={busy}
-                title={vm.isFavorite ? "Remove from favorites" : "Add to favorites"}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill={vm.isFavorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
-                  <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z" />
-                </svg>
-              </IconButton>
+              {favoriteButtonEnabled && (
+                <IconButton
+                  active={vm.isFavorite}
+                  onClick={onToggleFavorite}
+                  disabled={busy}
+                  title={vm.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill={vm.isFavorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
+                    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z" />
+                  </svg>
+                </IconButton>
+              )}
               <IconButton
                 active={vm.isPlayed}
                 onClick={onTogglePlayed}
@@ -782,14 +787,29 @@ export default function ItemDetailScreen() {
   // --- Watchlist ---
   const watchlist = useWatchlist();
   const { refresh: refreshWatchlist } = watchlist;
+  const [watchlistEnabled, setWatchlistEnabled] = useState(DEFAULT_SETTINGS.watchlist_enabled);
+  const [favoriteButtonEnabled, setFavoriteButtonEnabled] = useState(DEFAULT_SETTINGS.favorite_button_enabled);
+  useEffect(() => {
+    getSettings()
+      .then((s) => {
+        setWatchlistEnabled(s.watchlist_enabled);
+        setFavoriteButtonEnabled(s.favorite_button_enabled);
+      })
+      .catch(() => {
+        setWatchlistEnabled(DEFAULT_SETTINGS.watchlist_enabled);
+        setFavoriteButtonEnabled(DEFAULT_SETTINGS.favorite_button_enabled);
+      });
+  }, []);
   // Re-checked per page, so returning here from the player reflects an
   // auto-removal straight away.
   useEffect(() => {
+    if (!watchlistEnabled) return;
     void refreshWatchlist();
-  }, [refreshWatchlist, itemId, tmdbIdParam]);
+  }, [refreshWatchlist, itemId, tmdbIdParam, watchlistEnabled]);
 
-  /** Builds the bookmark toggle for a title; `entry` is what gets added when it isn't on the list yet. */
-  function watchlistToggle(kind: WatchlistKind, entry: Omit<WatchlistEntry, "addedAt">): DetailWatchlistToggle {
+  /** Builds the bookmark toggle for a title, or undefined when the feature is off in Settings; `entry` is what gets added when it isn't on the list yet. */
+  function watchlistToggle(kind: WatchlistKind, entry: Omit<WatchlistEntry, "addedAt">): DetailWatchlistToggle | undefined {
+    if (!watchlistEnabled) return undefined;
     const existing = watchlist.find(kind, entry);
     return {
       onList: existing != null,
@@ -1105,7 +1125,13 @@ export default function ItemDetailScreen() {
     return (
       <PageReveal ready heroImage={vm.backdropUrl}>
         <div className="flex flex-col gap-12 pb-16">
-          <DetailHero vm={vm} busy={false} onTogglePlayed={() => {}} onToggleFavorite={() => {}} />
+          <DetailHero
+            vm={vm}
+            busy={false}
+            onTogglePlayed={() => {}}
+            onToggleFavorite={() => {}}
+            favoriteButtonEnabled={favoriteButtonEnabled}
+          />
 
           <div className="flex flex-col gap-12 px-14">
             <SynopsisSection vm={vm} />
@@ -1241,7 +1267,13 @@ export default function ItemDetailScreen() {
 
   return (
     <PageReveal ready={detailComplete} heroImage={backdropUrl} className="flex flex-col gap-12 pb-16">
-      <DetailHero vm={vm} busy={busy} onTogglePlayed={togglePlayed} onToggleFavorite={toggleFavorite} />
+      <DetailHero
+        vm={vm}
+        busy={busy}
+        onTogglePlayed={togglePlayed}
+        onToggleFavorite={toggleFavorite}
+        favoriteButtonEnabled={favoriteButtonEnabled}
+      />
 
       <div className="flex flex-col gap-12 px-14">
         {/* Media Info (movies + episodes only — the file-backed, playable item types) */}

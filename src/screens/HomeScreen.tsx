@@ -18,6 +18,7 @@ import { useArrHomeActivity } from "../lib/useArrHomeActivity";
 import { useSeerrTrending } from "../lib/useSeerrTrending";
 import { getLatestMedia, getNextUp, getResumeItems, getUserViews } from "../lib/library";
 import { useFullBleed } from "../lib/useFullBleed";
+import { getSettings, DEFAULT_SETTINGS, type AppSettings } from "../lib/settingsStore";
 
 /** Collapses a burst of LibraryChanged/UserDataChanged messages (e.g. a season import, or scrubbing playback) into one refetch. */
 const SOCKET_REFRESH_DEBOUNCE_MS = 1500;
@@ -74,12 +75,22 @@ export default function HomeScreen() {
   const arrActivity = useArrHomeActivity();
   const trending = useSeerrTrending();
   const { watchlist, refresh: refreshWatchlist } = useWatchlist();
+  const [homeSettings, setHomeSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   useFullBleed(true);
+
+  // Re-read on every mount (not just app startup) so toggling a row in
+  // Settings and navigating back to Home picks it up immediately.
+  useEffect(() => {
+    getSettings()
+      .then(setHomeSettings)
+      .catch(() => setHomeSettings(DEFAULT_SETTINGS));
+  }, []);
 
   // Home is where the player usually returns to — re-check so anything just started drops off.
   useEffect(() => {
+    if (!homeSettings.watchlist_enabled) return;
     void refreshWatchlist();
-  }, [refreshWatchlist]);
+  }, [refreshWatchlist, homeSettings.watchlist_enabled]);
 
   useEffect(() => {
     if (!session) return;
@@ -128,7 +139,11 @@ export default function HomeScreen() {
 
   const activeLibrary = shelves?.libraries.find((l) => l.id === libraryTab) ?? shelves?.libraries[0];
   const trendingItems = trending?.filter((t) => trendingTab === "all" || t.mediaType === trendingTab) ?? [];
-  const showWatchlist = watchlist !== null && watchlist.movie.length + watchlist.series.length > 0;
+  const showWatchlist =
+    homeSettings.watchlist_enabled &&
+    homeSettings.home_show_watchlist &&
+    watchlist !== null &&
+    watchlist.movie.length + watchlist.series.length > 0;
 
   return (
     <PageReveal
@@ -158,16 +173,19 @@ export default function HomeScreen() {
                 )}
               </div>
             )}
-            {arrActivity.days && arrActivity.recent && (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
-              <div className="page-reveal flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
-                <div className="min-w-0 flex-[1.7]">
-                  <ComingUpStrip days={arrActivity.days} />
+            {homeSettings.home_show_arr_activity &&
+              arrActivity.days &&
+              arrActivity.recent &&
+              (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
+                <div className="page-reveal flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
+                  <div className="min-w-0 flex-[1.7]">
+                    <ComingUpStrip days={arrActivity.days} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <RecentActivityPanel entries={arrActivity.recent} />
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <RecentActivityPanel entries={arrActivity.recent} />
-                </div>
-              </div>
-            )}
+              )}
             {activeLibrary && (
               <ShelfRow
                 title="Recently Added"
@@ -193,7 +211,7 @@ export default function HomeScreen() {
                 }
               />
             )}
-            {trending && trending.length > 0 && (
+            {homeSettings.home_show_trending && trending && trending.length > 0 && (
               <div className="page-reveal">
                 <Shelf
                   title="Trending"

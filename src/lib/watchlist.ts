@@ -111,6 +111,24 @@ export async function saveWatchlist(api: Api, userId: string, watchlist: Watchli
 }
 
 /**
+ * Deletes the stored watchlist entirely from the user's Jellyfin
+ * preferences (distinct from disabling the feature in this app's own
+ * settings, which just hides the UI and leaves the server copy intact).
+ */
+export async function clearWatchlist(api: Api, userId: string): Promise<void> {
+  const prefsApi = getDisplayPreferenceApi(api);
+  const current = await prefsApi.getDisplayPreferences({ displayPreferencesId: PREFS_ID, client: PREFS_CLIENT, userId });
+  const customPrefs = { ...current.data.CustomPrefs };
+  delete customPrefs[PREFS_KEY];
+  await prefsApi.updateDisplayPreferences({
+    displayPreferencesId: PREFS_ID,
+    client: PREFS_CLIENT,
+    userId,
+    displayPreferencesDto: { ...current.data, CustomPrefs: customPrefs },
+  });
+}
+
+/**
  * Whether this play state means the user started the item after `since`.
  * Jellyfin's own resume threshold supplies the leniency: a play that stops
  * below the server's minimum resume percentage (5% by default) gets its

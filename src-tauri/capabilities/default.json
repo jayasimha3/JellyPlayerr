@@ -18,6 +18,15 @@
     "core:window:allow-maximize",
     "core:window:allow-show",
     "core:event:default",
-    "window-state:default"
+    "window-state:default",
+    "dialog:default",
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [{ "path": "**" }]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [{ "path": "**" }]
+    }
   ]
 }

@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAuth } from "./AuthContext";
 import {
+  clearWatchlist,
+  EMPTY_WATCHLIST,
   entryKey,
   loadWatchlist,
   reconcileWatchlist,
@@ -31,6 +33,10 @@ interface WatchlistContextValue {
   remove: (kind: WatchlistKind, key: string) => void;
   /** Moves the entry at `from` to index `to` within its kind's list. */
   move: (kind: WatchlistKind, from: number, to: number) => void;
+  /** Replaces the whole list (restore from a backup file) and saves it. */
+  replaceAll: (next: Watchlist) => void;
+  /** Deletes the server-side copy entirely (Settings' "Clear watchlist cache") and resets local state to empty. */
+  clear: () => Promise<void>;
 }
 
 // Short enough that coming back from the player always re-checks (any play
@@ -176,9 +182,30 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
     [edit],
   );
 
+  const replaceAll = useCallback(
+    (next: Watchlist) => {
+      editVersionRef.current++;
+      persist(next);
+    },
+    [persist],
+  );
+
+  const clear = useCallback(async () => {
+    if (!session) return;
+    editVersionRef.current++;
+    const { api, userId } = session;
+    watchlistRef.current = EMPTY_WATCHLIST;
+    setWatchlist(EMPTY_WATCHLIST);
+    setItems(new Map());
+    // Bypass the save chain/persist: this deletes the CustomPrefs key
+    // outright rather than writing back an empty watchlist object, so a
+    // reconcile running concurrently can't resurrect it by saving over this.
+    await clearWatchlist(api, userId);
+  }, [session]);
+
   const value = useMemo(
-    () => ({ watchlist, items, error, refresh, find, add, remove, move }),
-    [watchlist, items, error, refresh, find, add, remove, move],
+    () => ({ watchlist, items, error, refresh, find, add, remove, move, replaceAll, clear }),
+    [watchlist, items, error, refresh, find, add, remove, move, replaceAll, clear],
   );
 
   return <WatchlistContext.Provider value={value}>{children}</WatchlistContext.Provider>;
