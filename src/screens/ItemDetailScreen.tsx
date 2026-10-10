@@ -16,6 +16,8 @@ import RadarrIcon from "../components/radarr/RadarrIcon";
 import SonarrInteractiveSearchModal from "../components/sonarr/InteractiveSearchModal";
 import RadarrInteractiveSearchModal from "../components/radarr/InteractiveSearchModal";
 import { useAuth } from "../lib/AuthContext";
+import { useWatchlist } from "../lib/WatchlistContext";
+import { entryKey, watchlistKindOf, type WatchlistEntry, type WatchlistKind } from "../lib/watchlist";
 import { formatEndTime, formatRuntime, joinMeta } from "../lib/format";
 import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
@@ -167,6 +169,13 @@ type DetailArrLink =
       onInteractiveSearch: () => void;
     };
 
+interface DetailWatchlistToggle {
+  onList: boolean;
+  /** True until the watchlist has loaded for this session. */
+  disabled: boolean;
+  onToggle: () => void;
+}
+
 /** Normalized shape both Jellyfin items and Seerr (TMDB) titles get adapted into, so the rest of this screen renders from one model regardless of source. */
 interface DetailViewModel {
   title: string;
@@ -181,6 +190,8 @@ interface DetailViewModel {
   facts: Array<[string, string]>;
   action: DetailAction;
   arrLink?: DetailArrLink;
+  /** Watchlist bookmark toggle — movies and series only (Jellyfin or Seerr), set by the caller. */
+  watchlist?: DetailWatchlistToggle;
   showUserDataActions: boolean;
   isFavorite?: boolean;
   isPlayed?: boolean;
@@ -497,6 +508,19 @@ function DetailHero({
             </>
           )}
 
+          {vm.watchlist && (
+            <IconButton
+              active={vm.watchlist.onList}
+              onClick={vm.watchlist.onToggle}
+              disabled={vm.watchlist.disabled}
+              title={vm.watchlist.onList ? "Remove from watchlist" : "Add to watchlist"}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill={vm.watchlist.onList ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
+                <path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1z" />
+              </svg>
+            </IconButton>
+          )}
+
           {vm.showUserDataActions && (
             <>
               <IconButton
@@ -754,6 +778,25 @@ export default function ItemDetailScreen() {
   // response for a season the user already clicked away from — or for the
   // previous item — can't overwrite the current episode list.
   const seasonRequestRef = useRef(0);
+
+  // --- Watchlist ---
+  const watchlist = useWatchlist();
+  const { refresh: refreshWatchlist } = watchlist;
+  // Re-checked per page, so returning here from the player reflects an
+  // auto-removal straight away.
+  useEffect(() => {
+    void refreshWatchlist();
+  }, [refreshWatchlist, itemId, tmdbIdParam]);
+
+  /** Builds the bookmark toggle for a title; `entry` is what gets added when it isn't on the list yet. */
+  function watchlistToggle(kind: WatchlistKind, entry: Omit<WatchlistEntry, "addedAt">): DetailWatchlistToggle {
+    const existing = watchlist.find(kind, entry);
+    return {
+      onList: existing != null,
+      disabled: watchlist.watchlist === null,
+      onToggle: () => (existing ? watchlist.remove(kind, entryKey(existing)) : watchlist.add(kind, entry)),
+    };
+  }
 
   // --- Seerr title state ---
   const { connection, loading: connectionLoading } = useArrConnection("seerr");
@@ -1046,6 +1089,18 @@ export default function ItemDetailScreen() {
       onRequest: () => setRequestModalOpen(true),
     });
     vm.ratings = ratings;
+    const seerrTitle = tv ? tv.name : (seerrDetail as SeerrMovieDetail).title;
+    const seerrDate = tv ? tv.firstAirDate : (seerrDetail as SeerrMovieDetail).releaseDate;
+    // Seerr records the Jellyfin item id once it has matched the title to the library.
+    const seerrJellyfinId = seerrDetail.mediaInfo?.jellyfinMediaId;
+    vm.watchlist = watchlistToggle(tv ? "series" : "movie", {
+      jellyfinId: typeof seerrJellyfinId === "string" && seerrJellyfinId ? seerrJellyfinId : undefined,
+      tmdbId: seerrTmdbId,
+      title: seerrTitle || "Untitled",
+      year: seerrDate ? Number(seerrDate.slice(0, 4)) || undefined : undefined,
+      posterPath: (tv ?? (seerrDetail as SeerrMovieDetail)).posterPath,
+      backdropPath: seerrDetail.backdropPath,
+    });
 
     return (
       <PageReveal ready heroImage={vm.backdropUrl}>
@@ -1173,6 +1228,15 @@ export default function ItemDetailScreen() {
   });
   vm.backdropUrl = backdropUrl;
   vm.ratings = ratings;
+  const kind = watchlistKindOf(item);
+  if (kind && item.Id) {
+    vm.watchlist = watchlistToggle(kind, {
+      jellyfinId: item.Id,
+      tmdbId: providerId(item, "Tmdb"),
+      title: item.Name ?? "Untitled",
+      year: item.ProductionYear ?? undefined,
+    });
+  }
   const mediaInfo = isPlayable ? getMediaInfoSummary(item) : undefined;
 
   return (

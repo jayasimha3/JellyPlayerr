@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
+import { WatchlistProvider } from "./lib/WatchlistContext";
 import { getSettings, applyAccentColor } from "./lib/settingsStore";
 import TitleBar from "./components/TitleBar";
 import AppShell from "./components/AppShell";
@@ -120,17 +121,19 @@ function App() {
 
   return (
     <AuthProvider>
-      <HashRouter>
-        <TitleBar />
-        {/* Pushes every screen down below the fixed titlebar. PlayerScreen
-            positions its own fixed stage instead (below the titlebar while
-            windowed, full-window in fullscreen — see PlayerScreen.css). */}
-        <div className="app-content">
-          <ErrorBoundary>
-            <AppRoutes />
-          </ErrorBoundary>
-        </div>
-      </HashRouter>
+      <WatchlistProvider>
+        <HashRouter>
+          <TitleBar />
+          {/* Pushes every screen down below the fixed titlebar. PlayerScreen
+              positions its own fixed stage instead (below the titlebar while
+              windowed, full-window in fullscreen — see PlayerScreen.css). */}
+          <div className="app-content">
+            <ErrorBoundary>
+              <AppRoutes />
+            </ErrorBoundary>
+          </div>
+        </HashRouter>
+      </WatchlistProvider>
     </AuthProvider>
   );
 }

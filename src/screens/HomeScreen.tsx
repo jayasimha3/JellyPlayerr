@@ -11,7 +11,9 @@ import ShelfTabs from "../components/ShelfTabs";
 import SeerrResultCard from "../components/search/SeerrResultCard";
 import ComingUpStrip from "../components/home/ComingUpStrip";
 import RecentActivityPanel from "../components/home/RecentActivityPanel";
+import WatchlistHomePanel from "../components/watchlist/WatchlistHomePanel";
 import { useAuth } from "../lib/AuthContext";
+import { useWatchlist } from "../lib/WatchlistContext";
 import { useArrHomeActivity } from "../lib/useArrHomeActivity";
 import { useSeerrTrending } from "../lib/useSeerrTrending";
 import { getLatestMedia, getNextUp, getResumeItems, getUserViews } from "../lib/library";
@@ -58,9 +60,10 @@ const TRENDING_TABS: { key: TrendingFilter; label: string }[] = [
 
 /**
  * Home: an editorial hero (Continue Watching → Next Up → Recently Added
- * fallback), Next Up, the Sonarr/Radarr activity row, then two tabbed
- * shelves — Recently Added (one tab per library) and Seerr's Trending —
- * so adding feeds doesn't push everything further below the fold.
+ * fallback), Next Up beside the watchlist's top 3, the Sonarr/Radarr
+ * activity row, then two tabbed shelves — Recently Added (one tab per
+ * library) and Seerr's Trending — so adding feeds doesn't push everything
+ * further below the fold.
  */
 export default function HomeScreen() {
   const { session } = useAuth();
@@ -70,7 +73,13 @@ export default function HomeScreen() {
   const [trendingTab, setTrendingTab] = useState<TrendingFilter>("all");
   const arrActivity = useArrHomeActivity();
   const trending = useSeerrTrending();
+  const { watchlist, refresh: refreshWatchlist } = useWatchlist();
   useFullBleed(true);
+
+  // Home is where the player usually returns to — re-check so anything just started drops off.
+  useEffect(() => {
+    void refreshWatchlist();
+  }, [refreshWatchlist]);
 
   useEffect(() => {
     if (!session) return;
@@ -119,6 +128,7 @@ export default function HomeScreen() {
 
   const activeLibrary = shelves?.libraries.find((l) => l.id === libraryTab) ?? shelves?.libraries[0];
   const trendingItems = trending?.filter((t) => trendingTab === "all" || t.mediaType === trendingTab) ?? [];
+  const showWatchlist = watchlist !== null && watchlist.movie.length + watchlist.series.length > 0;
 
   return (
     <PageReveal
@@ -129,7 +139,25 @@ export default function HomeScreen() {
         <div className="flex min-w-0 flex-col gap-10 pb-8">
           <HeroBanner api={session.api} resume={shelves.resume} nextUp={shelves.nextUp} latest={shelves.latest} />
           <div className="flex min-w-0 flex-col gap-10 px-8">
-            <ShelfRow title="Next Up" api={session.api} items={shelves.nextUp} aspect="wide" />
+            {/* Next Up and the watchlist's top 3 share one row. The watchlist
+                is sized to exactly three 15rem cards plus their two 1rem gaps
+                (fixed, so switching to a tab with fewer entries doesn't make
+                Next Up jump); Next Up takes whatever's left. An empty
+                watchlist hands Next Up the full width. */}
+            {(shelves.nextUp.length > 0 || showWatchlist) && (
+              <div className="flex flex-col gap-10 lg:flex-row lg:items-start">
+                {shelves.nextUp.length > 0 && (
+                  <div className="min-w-0 flex-1">
+                    <ShelfRow title="Next Up" api={session.api} items={shelves.nextUp} aspect="wide" />
+                  </div>
+                )}
+                {showWatchlist && (
+                  <div className="page-reveal min-w-0 lg:w-[47rem] lg:flex-shrink-0">
+                    <WatchlistHomePanel api={session.api} watchlist={watchlist} />
+                  </div>
+                )}
+              </div>
+            )}
             {arrActivity.days && arrActivity.recent && (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
               <div className="page-reveal flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
                 <div className="min-w-0 flex-[1.7]">

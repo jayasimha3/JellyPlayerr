@@ -6,10 +6,13 @@ import { getUserViews } from "../lib/library";
 import { getImageUrl } from "../lib/images";
 import FadeImage from "../components/ui/FadeImage";
 import PageReveal from "../components/ui/PageReveal";
+import WatchlistSection from "../components/watchlist/WatchlistSection";
+import { useWatchlist } from "../lib/WatchlistContext";
 
-/** Overview of the user's libraries (Movies, TV Shows, Music, ...); each card opens its grid. */
+/** Overview of the user's libraries (Movies, TV Shows, Music, ...), each card opening its grid, then the ranked watchlist. */
 export default function LibrariesScreen() {
   const { session } = useAuth();
+  const { refresh: refreshWatchlist } = useWatchlist();
   const [views, setViews] = useState<BaseItemDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,6 +30,11 @@ export default function LibrariesScreen() {
       cancelled = true;
     };
   }, [session]);
+
+  // Picks up anything started since the watchlist last loaded (e.g. on another client).
+  useEffect(() => {
+    void refreshWatchlist();
+  }, [refreshWatchlist]);
 
   if (!session) return null;
 
@@ -71,6 +79,10 @@ export default function LibrariesScreen() {
           })}
         </div>
       )}
+
+      <div className="mt-6">
+        <WatchlistSection api={session.api} />
+      </div>
     </PageReveal>
   );
 }
