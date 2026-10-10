@@ -20,6 +20,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_libmpv::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         // Restores the main window's last size/position/maximized state on
         // startup and saves it on resize/move/close. Restricted to those
         // (plus visibility) on purpose: the plugin's default is every flag,
