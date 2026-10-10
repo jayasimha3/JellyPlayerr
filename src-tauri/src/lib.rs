@@ -10,6 +10,7 @@ mod seerr;
 mod servers;
 mod settings;
 mod sonarr;
+mod subtitle_preview;
 mod taskbar;
 // Windows-only (raw Win32); this app only targets Windows.
 mod fullscreen_fix;
@@ -125,6 +126,7 @@ pub fn run() {
             prowlarr::prowlarr_test_all_indexers,
             taskbar::set_playback_progress,
             taskbar::clear_playback_progress,
+            subtitle_preview::prepare_subtitle_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

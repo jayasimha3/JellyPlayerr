@@ -15,6 +15,7 @@ import ItemDetailScreen from "./screens/ItemDetailScreen";
 import SearchScreen from "./screens/SearchScreen";
 import PlayerScreen from "./screens/PlayerScreen";
 import SettingsScreen from "./screens/SettingsScreen";
+import SubtitlePreviewScreen from "./screens/SubtitlePreviewScreen";
 import SonarrScreen from "./screens/SonarrScreen";
 import SonarrSeriesDetailScreen from "./screens/SonarrSeriesDetailScreen";
 import SonarrActivityScreen from "./screens/SonarrActivityScreen";
@@ -75,6 +76,9 @@ function AppRoutes() {
           </RequireSessionNoShell>
         }
       />
+      {/* Same no-chrome setup as /play (mpv fills the stage), but no auth
+          gate — it never touches the server. Opened from Settings. */}
+      <Route path="/subtitle-preview" element={<SubtitlePreviewScreen />} />
       <Route element={<RequireSession />}>
         <Route path="/" element={<HomeScreen />} />
         <Route path="/libraries" element={<LibrariesScreen />} />

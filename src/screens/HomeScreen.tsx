@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { CollectionType } from "@jellyfin/sdk/lib/generated-client/models/collection-type";
+import { OutboundWebSocketMessageType } from "@jellyfin/sdk/lib/websocket";
 import HeroBanner, { getHeroBackdropUrl } from "../components/HeroBanner";
 import PageReveal from "../components/ui/PageReveal";
 import ShelfRow, { Shelf } from "../components/ShelfRow";
@@ -15,6 +16,9 @@ import { useArrHomeActivity } from "../lib/useArrHomeActivity";
 import { useSeerrTrending } from "../lib/useSeerrTrending";
 import { getLatestMedia, getNextUp, getResumeItems, getUserViews } from "../lib/library";
 import { useFullBleed } from "../lib/useFullBleed";
+
+/** Collapses a burst of LibraryChanged/UserDataChanged messages (e.g. a season import, or scrubbing playback) into one refetch. */
+const SOCKET_REFRESH_DEBOUNCE_MS = 1500;
 
 /** One library's Recently Added feed — a tab on the Recently Added shelf. */
 interface LibraryLatest {
@@ -70,10 +74,11 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!session) return;
+    const { api, userId } = session;
     let cancelled = false;
-    (async () => {
+
+    async function load() {
       try {
-        const { api, userId } = session;
         const [resume, nextUp, latest, libraries] = await Promise.all([
           getResumeItems(api, userId),
           getNextUp(api, userId),
@@ -84,9 +89,27 @@ export default function HomeScreen() {
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
-    })();
+    }
+
+    load();
+
+    // LibraryChanged covers Recently Added/libraries picking up new media;
+    // UserDataChanged covers watched/progress state, which feeds Resume and Next Up.
+    // Both can fire in bursts (a season import, scrubbing playback), so debounce to one refetch.
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleReload = () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(load, SOCKET_REFRESH_DEBOUNCE_MS);
+    };
+    const unsubscribe = api.subscribe(
+      [OutboundWebSocketMessageType.LibraryChanged, OutboundWebSocketMessageType.UserDataChanged],
+      scheduleReload,
+    );
+
     return () => {
       cancelled = true;
+      clearTimeout(debounceTimer);
+      unsubscribe();
     };
   }, [session]);
 

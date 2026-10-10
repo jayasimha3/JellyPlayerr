@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import {
   getArrConfig,
   saveArrConfig,
@@ -202,6 +202,7 @@ function ArrConnectionAccordionItem({
   );
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [testState, setTestState] = useState<ConnectionTestState>({ status: "idle" });
+  const [quickToggling, setQuickToggling] = useState(false);
 
   useEffect(() => {
     adapter
@@ -258,6 +259,24 @@ function ArrConnectionAccordionItem({
   }
 
   const idPrefix = adapter.name.toLowerCase();
+  const canQuickToggle = saved !== null && !loading;
+
+  async function handleQuickToggle(e: MouseEvent) {
+    e.stopPropagation();
+    if (!canQuickToggle || quickToggling) return;
+    const next = !enabled;
+    setEnabled(next);
+    setQuickToggling(true);
+    try {
+      const nextConfig = adapter.writeConfig(config, { ...saved!, enabled: next, ...options });
+      await saveArrConfig(nextConfig);
+      onSaved(nextConfig);
+    } catch {
+      setEnabled(!next);
+    } finally {
+      setQuickToggling(false);
+    }
+  }
 
   return (
     <div className="rounded-xl border border-border bg-surface">
@@ -275,11 +294,20 @@ function ArrConnectionAccordionItem({
           </span>
         </span>
         <span
-          className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[0.68rem] font-semibold ${
-            enabled ? "bg-accent/15 text-accent" : "bg-surface-raised text-text-faint"
-          }`}
+          role="switch"
+          aria-checked={enabled}
+          aria-label={`${enabled ? "Disable" : "Enable"} ${adapter.name}`}
+          title={!canQuickToggle ? "Configure this service first" : undefined}
+          onClick={handleQuickToggle}
+          className={`relative flex-shrink-0 h-5 w-9 rounded-full transition-colors ${
+            enabled ? "bg-accent" : "bg-surface-raised"
+          } ${!canQuickToggle ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
         >
-          {enabled ? "enabled" : "disabled"}
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+              enabled ? "translate-x-[1.125rem]" : "translate-x-0.5"
+            }`}
+          />
         </span>
         <svg
           width="14"

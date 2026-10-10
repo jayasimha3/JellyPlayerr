@@ -78,6 +78,9 @@ interface ArrHomeActivity {
  * this just contributes nothing from that side, same as the Sonarr/Radarr
  * tabs themselves degrade when only one is set up.
  */
+/** Re-poll while Home is mounted so Coming Up/Recently Imported don't need a remount to catch new arr activity. */
+const POLL_INTERVAL_MS = 90_000;
+
 export function useArrHomeActivity(): ArrHomeActivity {
   const [days, setDays] = useState<ComingUpDay[] | null>(null);
   const [recent, setRecent] = useState<RecentEntry[] | null>(null);
@@ -86,7 +89,8 @@ export function useArrHomeActivity(): ArrHomeActivity {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+
+    async function load() {
       try {
         const [sonarrConn, radarrConn] = await Promise.all([getArrConnection("sonarr"), getArrConnection("radarr")]);
         if (cancelled) return;
@@ -158,9 +162,13 @@ export function useArrHomeActivity(): ArrHomeActivity {
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
-    })();
+    }
+
+    load();
+    const interval = setInterval(load, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
+      clearInterval(interval);
     };
   }, []);
 

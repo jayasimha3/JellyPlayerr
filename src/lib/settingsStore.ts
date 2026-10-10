@@ -62,13 +62,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export const ACCENT_COLOR_PRESETS: Array<{ name: string; color: string; hover: string }> = [
   { name: "Amber", color: "#d7a765", hover: "#e4bb82" },
   { name: "Rose", color: "#d88a94", hover: "#e4a5ad" },
-  { name: "Crimson", color: "#d1636b", hover: "#dd8089" },
-  { name: "Orange", color: "#dc8c53", hover: "#e6a476" },
-  { name: "Lime", color: "#a3c15c", hover: "#b7cf7c" },
-  { name: "Teal", color: "#5bb8a8", hover: "#7ec8bb" },
+  { name: "Garnet", color: "#b0485a", hover: "#b95e6e" },
+  { name: "Terracotta", color: "#c9704a", hover: "#cf8160" },
+  { name: "Moss", color: "#7a9b5e", hover: "#8aa771" },
+  { name: "Verdigris", color: "#4f9b8f", hover: "#64a79c" },
   { name: "Sky", color: "#6fa8d6", hover: "#8fbce0" },
   { name: "Violet", color: "#9b87d4", hover: "#b3a3de" },
-  { name: "Orchid", color: "#c285c9", hover: "#cf9fd5" },
+  { name: "Plum", color: "#8f5a8c", hover: "#9c6e9a" },
 ];
 
 /** Applies the user's chosen accent color to the CSS variables App.css's @theme block defines (bg-accent, text-accent, etc. all derive from these at runtime). The app icon is multi-color and does not follow the accent. Call once at startup and whenever the setting changes. */
