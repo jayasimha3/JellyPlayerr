@@ -176,13 +176,16 @@ export default function HomeScreen() {
             {homeSettings.home_show_arr_activity &&
               arrActivity.days &&
               arrActivity.recent &&
-              (arrActivity.days.some((d) => d.entries.length > 0) || arrActivity.recent.length > 0) && (
+              arrActivity.downloading &&
+              (arrActivity.days.some((d) => d.entries.length > 0) ||
+                arrActivity.recent.length > 0 ||
+                arrActivity.downloading.length > 0) && (
                 <div className="page-reveal flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
                   <div className="min-w-0 flex-[1.7]">
                     <ComingUpStrip days={arrActivity.days} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <RecentActivityPanel entries={arrActivity.recent} />
+                    <RecentActivityPanel downloading={arrActivity.downloading} entries={arrActivity.recent} />
                   </div>
                 </div>
               )}

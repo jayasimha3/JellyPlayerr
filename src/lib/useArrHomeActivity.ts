@@ -4,8 +4,20 @@
 // its source so the UI can link back to the right detail screen.
 import { useEffect, useState } from "react";
 import { getArrConnection } from "./arrConfigStore";
-import { getCalendar as getSonarrCalendar, getHistory as getSonarrHistory, type SonarrCalendarEntry } from "./sonarr";
-import { getCalendar as getRadarrCalendar, getHistory as getRadarrHistory, type RadarrCalendarEntry } from "./radarr";
+import {
+  getCalendar as getSonarrCalendar,
+  getHistory as getSonarrHistory,
+  getQueue as getSonarrQueue,
+  type SonarrCalendarEntry,
+  type SonarrQueueItem,
+} from "./sonarr";
+import {
+  getCalendar as getRadarrCalendar,
+  getHistory as getRadarrHistory,
+  getQueue as getRadarrQueue,
+  type RadarrCalendarEntry,
+  type RadarrQueueItem,
+} from "./radarr";
 import { getCalendarWeekRange } from "./sonarrLibrary";
 
 export type ComingUpEntry =
@@ -21,6 +33,15 @@ export interface ComingUpDay {
 export type RecentEntry =
   | { source: "sonarr"; id: number; date: string; title: string; subtitle: string; seriesId: number }
   | { source: "radarr"; id: number; date: string; title: string; movieId: number };
+
+/** A row still downloading, surfaced ahead of imported history in the same feed — percent/timeleft for the slim progress bar. */
+export type DownloadingEntry =
+  | { source: "sonarr"; id: number; title: string; subtitle: string; seriesId: number; percent: number; timeleft?: string }
+  | { source: "radarr"; id: number; title: string; movieId: number; percent: number; timeleft?: string };
+
+function queuePercent(item: { size: number; sizeleft: number }): number {
+  return item.size > 0 ? Math.round(((item.size - item.sizeleft) / item.size) * 100) : 0;
+}
 
 function dayOffset(offsetDays: number): Date {
   const d = new Date();
@@ -67,6 +88,8 @@ interface ArrHomeActivity {
   days: ComingUpDay[] | null;
   /** Merged, date-sorted (newest first) "recently imported" feed from whichever of Sonarr/Radarr are configured. */
   recent: RecentEntry[] | null;
+  /** Merged in-progress queue items from whichever of Sonarr/Radarr are configured. */
+  downloading: DownloadingEntry[] | null;
   /** True once neither service is configured — lets HomeScreen skip the section entirely rather than show two empty panels. */
   unconfigured: boolean;
   error: string | null;
@@ -84,6 +107,7 @@ const POLL_INTERVAL_MS = 90_000;
 export function useArrHomeActivity(): ArrHomeActivity {
   const [days, setDays] = useState<ComingUpDay[] | null>(null);
   const [recent, setRecent] = useState<RecentEntry[] | null>(null);
+  const [downloading, setDownloading] = useState<DownloadingEntry[] | null>(null);
   const [unconfigured, setUnconfigured] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,15 +122,18 @@ export function useArrHomeActivity(): ArrHomeActivity {
           setUnconfigured(true);
           setDays([]);
           setRecent([]);
+          setDownloading([]);
           return;
         }
 
         const { start, end } = getCalendarWeekRange();
-        const [sonarrCalendar, radarrCalendar, sonarrHistory, radarrHistory] = await Promise.all([
+        const [sonarrCalendar, radarrCalendar, sonarrHistory, radarrHistory, sonarrQueue, radarrQueue] = await Promise.all([
           sonarrConn ? getSonarrCalendar(sonarrConn.baseUrl, sonarrConn.apiKey, start.toISOString(), end.toISOString()) : Promise.resolve<SonarrCalendarEntry[]>([]),
           radarrConn ? getRadarrCalendar(radarrConn.baseUrl, radarrConn.apiKey, start.toISOString(), end.toISOString()) : Promise.resolve<RadarrCalendarEntry[]>([]),
           sonarrConn ? getSonarrHistory(sonarrConn.baseUrl, sonarrConn.apiKey) : Promise.resolve({ records: [], totalRecords: 0 }),
           radarrConn ? getRadarrHistory(radarrConn.baseUrl, radarrConn.apiKey) : Promise.resolve({ records: [], totalRecords: 0 }),
+          sonarrConn ? getSonarrQueue(sonarrConn.baseUrl, sonarrConn.apiKey) : Promise.resolve({ records: [] as SonarrQueueItem[] }),
+          radarrConn ? getRadarrQueue(radarrConn.baseUrl, radarrConn.apiKey) : Promise.resolve({ records: [] as RadarrQueueItem[] }),
         ]);
         if (cancelled) return;
 
@@ -159,6 +186,31 @@ export function useArrHomeActivity(): ArrHomeActivity {
           ),
         ].sort((a, b) => b.date.localeCompare(a.date));
         setRecent(recentEntries);
+
+        const downloadingEntries: DownloadingEntry[] = [
+          ...sonarrQueue.records.map(
+            (item): DownloadingEntry => ({
+              source: "sonarr",
+              id: item.id,
+              title: item.series?.title ?? "Unknown series",
+              subtitle: item.episode ? `S${item.episode.seasonNumber}E${item.episode.episodeNumber}` : "",
+              seriesId: item.seriesId ?? 0,
+              percent: queuePercent(item),
+              timeleft: item.timeleft,
+            }),
+          ),
+          ...radarrQueue.records.map(
+            (item): DownloadingEntry => ({
+              source: "radarr",
+              id: item.id,
+              title: item.movie?.title ?? "Unknown movie",
+              movieId: item.movieId ?? 0,
+              percent: queuePercent(item),
+              timeleft: item.timeleft,
+            }),
+          ),
+        ];
+        setDownloading(downloadingEntries);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
@@ -172,5 +224,5 @@ export function useArrHomeActivity(): ArrHomeActivity {
     };
   }, []);
 
-  return { days, recent, unconfigured, error };
+  return { days, recent, downloading, unconfigured, error };
 }
