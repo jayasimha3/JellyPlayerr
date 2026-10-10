@@ -278,6 +278,41 @@ export function getTvSeasonDetails(
   return call("seerr_get_tv_season_details", { baseUrl, apiKey, tmdbId, seasonNumber });
 }
 
+/** Seerr's RTRating (server/api/rating/rottentomatoes.ts) — scores are 0-100 percentages. */
+export interface SeerrRtRating {
+  title: string;
+  year: number;
+  criticsRating: "Certified Fresh" | "Fresh" | "Rotten";
+  criticsScore: number;
+  audienceRating?: "Upright" | "Spilled";
+  audienceScore?: number;
+  url: string;
+}
+
+/** Seerr's IMDBRating (server/api/rating/imdbRadarrProxy.ts) — criticsScore is IMDb's 0-10 user rating, despite the name. */
+export interface SeerrImdbRating {
+  title: string;
+  url: string;
+  criticsScore: number;
+  criticsScoreCount: number;
+}
+
+/** Either side may be missing; both missing (`{}`) means Seerr found no ratings. TV never has `imdb` — Seerr only looks IMDb up for movies. */
+export interface SeerrRatings {
+  rt?: SeerrRtRating;
+  imdb?: SeerrImdbRating;
+}
+
+/** See seerr_get_ratings in seerr.rs — normalizes the movie/TV endpoints into one shape. */
+export function getRatings(
+  baseUrl: string,
+  apiKey: string,
+  mediaType: SeerrMediaType,
+  tmdbId: number,
+): Promise<SeerrRatings> {
+  return call("seerr_get_ratings", { baseUrl, apiKey, mediaType, tmdbId });
+}
+
 /**
  * Coerces a /service/* response into something SeerrRequestModal can
  * safely .map/.find/.length over no matter what Seerr actually sent back.

@@ -19,7 +19,7 @@ import { findSeriesByTvdbId, getEpisodes, type SonarrEpisode, type SonarrSeries 
 import { findMovieByTmdbId, type RadarrMovie } from "./radarr";
 
 /** Jellyfin's ProviderIds keys are case-insensitive-ish in practice (different plugins have used different casings historically) — check both. */
-function providerId(item: BaseItemDto, key: "Tvdb" | "Tmdb"): number | undefined {
+export function providerId(item: BaseItemDto, key: "Tvdb" | "Tmdb"): number | undefined {
   const ids = item.ProviderIds;
   if (!ids) return undefined;
   const raw = ids[key] ?? ids[key.toLowerCase()] ?? ids[key.toUpperCase()];

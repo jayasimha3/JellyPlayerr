@@ -140,6 +140,38 @@ pub async fn seerr_get_tv_season_details(
     .await
 }
 
+/// Rotten Tomatoes (+ IMDb, movies only) ratings, the same ones Seerr's
+/// own detail page shows. Seerr has no combined endpoint for TV: movies use
+/// `/movie/{id}/ratingscombined` (`{rt?, imdb?}`), TV uses
+/// `/tv/{id}/ratings` (a bare RT object, no IMDb) — so the TV response is
+/// wrapped as `{rt}` here, and the frontend always gets `{rt?, imdb?}`.
+/// Seerr 404s when it can't find any rating for the title; that's an
+/// expected outcome (not an error), so it's returned as `{}`.
+#[tauri::command]
+pub async fn seerr_get_ratings(
+    base_url: String,
+    api_key: String,
+    media_type: String,
+    tmdb_id: i64,
+) -> Result<Value, SeerrApiError> {
+    let is_tv = match media_type.as_str() {
+        "movie" => false,
+        "tv" => true,
+        other => return Err(SeerrApiError::Other(format!("Unknown media type: {other}"))),
+    };
+    let path = if is_tv {
+        format!("/tv/{tmdb_id}/ratings")
+    } else {
+        format!("/movie/{tmdb_id}/ratingscombined")
+    };
+    match get(&base_url, &api_key, &path, &[]).await {
+        Ok(rt) if is_tv => Ok(serde_json::json!({ "rt": rt })),
+        Ok(ratings) => Ok(ratings),
+        Err(SeerrApiError::NotFound(_)) => Ok(serde_json::json!({})),
+        Err(e) => Err(e),
+    }
+}
+
 // --- Services (quality profiles / root folders / tags, for the request modal) ---
 
 /// The bare `/service/radarr` and `/service/sonarr` list endpoints only

@@ -20,13 +20,14 @@ import { formatEndTime, formatRuntime, joinMeta } from "../lib/format";
 import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
 import { getMediaInfoSummary } from "../lib/mediaInfo";
-import { findSonarrEpisode, useRadarrMatch, useSonarrMatch } from "../lib/useArrItemMatch";
+import { findSonarrEpisode, providerId, useRadarrMatch, useSonarrMatch } from "../lib/useArrItemMatch";
 import { searchSeries } from "../lib/sonarr";
 import { searchMovie } from "../lib/radarr";
 import {
   getBackdropUrl as getSeerrBackdropUrl,
   getMovieDetails,
   getProfileUrl,
+  getRatings,
   getStillUrl,
   getTvDetails,
   getTvSeasonDetails,
@@ -34,6 +35,7 @@ import {
   type SeerrEpisode,
   type SeerrMediaType,
   type SeerrMovieDetail,
+  type SeerrRatings,
   type SeerrSeasonDetail,
   type SeerrTvDetail,
 } from "../lib/seerr";
@@ -53,10 +55,16 @@ function formatIsoDateShort(iso: string | undefined): string | undefined {
   if (Number.isNaN(date.getTime())) return undefined;
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
+import { getArrConfig } from "../lib/arrConfigStore";
 import { useArrConnection } from "../lib/useArrConnection";
 import { useFullBleed } from "../lib/useFullBleed";
 import FadeImage from "../components/ui/FadeImage";
 import PageReveal from "../components/ui/PageReveal";
+import rtFreshIcon from "../assets/ratings/rt_fresh.svg";
+import rtRottenIcon from "../assets/ratings/rt_rotten.svg";
+import rtAudFreshIcon from "../assets/ratings/rt_aud_fresh.svg";
+import rtAudRottenIcon from "../assets/ratings/rt_aud_rotten.svg";
+import imdbIcon from "../assets/ratings/imdb.svg";
 
 /** Rounded icon button for the hero's secondary actions (watchlist/favorite/watched toggle). */
 function IconButton({
@@ -165,6 +173,8 @@ interface DetailViewModel {
   eyebrow?: string;
   breadcrumb?: ReactNode;
   metaLine?: string;
+  /** Rotten Tomatoes/IMDb scores from Seerr — set by the caller once its separate (slower, best-effort) fetch lands. */
+  ratings?: SeerrRatings;
   overview?: string;
   genres: string[];
   backdropUrl?: string;
@@ -524,11 +534,66 @@ function DetailHero({
 }
 
 /** Director/writers/studio facts rail shown beside the synopsis — Jellyfin items only (Seerr's view model carries an empty facts array, so this renders nothing there). */
-function FactsRail({ facts }: { facts: Array<[string, string]> }) {
-  if (facts.length === 0) return null;
+/** One linked score in the facts rail's ratings row — opens the source page in the system browser (the opener plugin handles `_blank`). */
+function RatingLink({ href, title, icon, children }: { href: string; title: string; icon: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      title={title}
+      className="flex items-center gap-1.5 text-[15px] font-medium text-text transition-opacity hover:opacity-75"
+    >
+      <img src={icon} alt="" className="h-5 w-auto" />
+      {children}
+    </a>
+  );
+}
+
+/** Rotten Tomatoes critics/audience + IMDb scores, with the same icons Seerr's own detail page uses (src/assets/ratings, copied from Seerr). */
+function RatingsFact({ ratings }: { ratings: SeerrRatings }) {
+  const { rt, imdb } = ratings;
+  if (!rt && !imdb) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      {rt && (
+        <RatingLink
+          href={rt.url}
+          title={`Rotten Tomatoes critics: ${rt.criticsRating}`}
+          icon={rt.criticsRating === "Rotten" ? rtRottenIcon : rtFreshIcon}
+        >
+          {rt.criticsScore}%
+        </RatingLink>
+      )}
+      {rt?.audienceScore != null && (
+        <RatingLink
+          href={rt.url}
+          title={`Rotten Tomatoes audience${rt.audienceRating ? `: ${rt.audienceRating}` : ""}`}
+          icon={rt.audienceRating === "Spilled" ? rtAudRottenIcon : rtAudFreshIcon}
+        >
+          {rt.audienceScore}%
+        </RatingLink>
+      )}
+      {imdb && (
+        <RatingLink
+          href={imdb.url}
+          title={`IMDb rating (${imdb.criticsScoreCount.toLocaleString()} votes)`}
+          icon={imdbIcon}
+        >
+          {imdb.criticsScore.toFixed(1)}
+        </RatingLink>
+      )}
+    </div>
+  );
+}
+
+function FactsRail({ facts, ratings }: { facts: Array<[string, string]>; ratings?: SeerrRatings }) {
+  const hasRatings = Boolean(ratings?.rt || ratings?.imdb);
+  if (facts.length === 0 && !hasRatings) return null;
 
   return (
     <div className="flex min-w-[16rem] flex-1 flex-col gap-5 border-l border-border pl-10">
+      {ratings && <RatingsFact ratings={ratings} />}
       {facts.map(([label, value]) => (
         <div key={label}>
           <p className="mb-1 text-xs font-semibold uppercase tracking-[0.1em] text-text-faint">{label}</p>
@@ -560,7 +625,7 @@ function SynopsisSection({ vm }: { vm: DetailViewModel }) {
           </div>
         )}
       </div>
-      <FactsRail facts={vm.facts} />
+      <FactsRail facts={vm.facts} ratings={vm.ratings} />
     </div>
   );
 }
@@ -817,6 +882,48 @@ export default function ItemDetailScreen() {
     };
   }, [isSeerrRoute, connection, seerrTmdbId, selectedSeerrSeason]);
 
+  // --- Rotten Tomatoes/IMDb ratings (via Seerr, when configured and its ratings option is on) ---
+  // Fetched separately from the page's own data and never gating
+  // PageReveal: Seerr scrapes RT/IMDb on demand, so this can be slow or
+  // fail outright, and the scores just pop into the facts rail when (if) it
+  // lands. Jellyfin side: only a movie's/series' own page — the scores are
+  // per title, so showing a series' scores on a season/episode page would
+  // misrepresent them.
+  let ratingsTarget: { type: SeerrMediaType; tmdbId: number } | undefined;
+  if (isSeerrRoute) {
+    if (seerrTmdbId) ratingsTarget = { type: seerrType, tmdbId: seerrTmdbId };
+  } else if (item?.Id === itemId && (item?.Type === BaseItemKind.Movie || item?.Type === BaseItemKind.Series)) {
+    const tmdbId = providerId(item, "Tmdb");
+    if (tmdbId) ratingsTarget = { type: item.Type === BaseItemKind.Movie ? "movie" : "tv", tmdbId };
+  }
+  const ratingsType = ratingsTarget?.type;
+  const ratingsTmdbId = ratingsTarget?.tmdbId;
+  const [ratings, setRatings] = useState<SeerrRatings | undefined>(undefined);
+
+  useEffect(() => {
+    setRatings(undefined);
+    if (!connection || !ratingsType || !ratingsTmdbId) return;
+    let cancelled = false;
+    // Seerr's "Show ratings" setting (Settings → Server connections) —
+    // getArrConfig is cached, so this costs nothing beyond the first read.
+    getArrConfig()
+      .then((config) =>
+        config.seerr?.show_ratings === false
+          ? undefined
+          : getRatings(connection.baseUrl, connection.apiKey, ratingsType, ratingsTmdbId),
+      )
+      .then((r) => {
+        if (!cancelled) setRatings(r);
+      })
+      .catch((err) => {
+        // Best-effort — no ratings is the same as Seerr finding none.
+        console.warn("[itemDetail] loading ratings failed", ratingsType, ratingsTmdbId, err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [connection, ratingsType, ratingsTmdbId]);
+
   async function handleSelectSeason(seasonId: string) {
     if (!session || seasonId === selectedSeasonId) return;
     const request = ++seasonRequestRef.current;
@@ -938,6 +1045,7 @@ export default function ItemDetailScreen() {
       justRequested,
       onRequest: () => setRequestModalOpen(true),
     });
+    vm.ratings = ratings;
 
     return (
       <PageReveal ready heroImage={vm.backdropUrl}>
@@ -1064,6 +1172,7 @@ export default function ItemDetailScreen() {
     arrLink,
   });
   vm.backdropUrl = backdropUrl;
+  vm.ratings = ratings;
   const mediaInfo = isPlayable ? getMediaInfoSummary(item) : undefined;
 
   return (

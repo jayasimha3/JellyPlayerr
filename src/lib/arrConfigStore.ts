@@ -10,6 +10,8 @@ import { invoke } from "@tauri-apps/api/core";
 export interface ArrServerConfig {
   base_url: string;
   enabled: boolean;
+  /** Seerr only: fetch Rotten Tomatoes/IMDb ratings for detail pages. Unset means on — only an explicit `false` turns it off. */
+  show_ratings?: boolean;
 }
 
 export interface ArrConfig {

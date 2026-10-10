@@ -29,6 +29,12 @@ pub struct ArrServerConfig {
     /// losing the base_url/API key.
     #[serde(default)]
     pub enabled: bool,
+    /// Seerr only: whether detail pages fetch Rotten Tomatoes/IMDb ratings
+    /// through it. `None` (never saved, or a non-Seerr service) means on —
+    /// only an explicit `false` disables it. Has to be declared here even
+    /// though the frontend owns its meaning, or a save would silently drop it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_ratings: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -104,6 +104,7 @@ pub fn run() {
             seerr::seerr_get_movie_details,
             seerr::seerr_get_tv_details,
             seerr::seerr_get_tv_season_details,
+            seerr::seerr_get_ratings,
             seerr::seerr_get_radarr_services,
             seerr::seerr_get_sonarr_services,
             seerr::seerr_get_radarr_service_detail,

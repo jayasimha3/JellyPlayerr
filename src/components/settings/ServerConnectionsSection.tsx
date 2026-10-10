@@ -67,6 +67,8 @@ interface ArrIntegrationAdapter {
   testConnection: (baseUrl: string, apiKey: string) => Promise<{ version: string }>;
   isUnreachableError: (err: unknown) => boolean;
   isUnauthorizedError: (err: unknown) => boolean;
+  /** Integration-specific on/off options shown under the enable checkbox (only when enabled). Each defaults to on when never saved. */
+  options?: Array<{ key: "show_ratings"; label: string }>;
 }
 
 const SONARR_ADAPTER: ArrIntegrationAdapter = {
@@ -122,6 +124,7 @@ const SEERR_ADAPTER: ArrIntegrationAdapter = {
   testConnection: testSeerrConnection,
   isUnreachableError: (err) => err instanceof SeerrUnreachableError,
   isUnauthorizedError: (err) => err instanceof SeerrUnauthorizedError,
+  options: [{ key: "show_ratings", label: "Show Rotten Tomatoes and IMDb ratings on detail pages" }],
 };
 
 /**
@@ -194,6 +197,9 @@ function ArrConnectionAccordionItem({
   const [apiKey, setApiKey] = useState("");
   const [apiKeyDirty, setApiKeyDirty] = useState(false);
   const [enabled, setEnabled] = useState(saved?.enabled ?? false);
+  const [options, setOptions] = useState<Partial<Record<"show_ratings", boolean>>>(() =>
+    Object.fromEntries((adapter.options ?? []).map(({ key }) => [key, saved?.[key] ?? true])),
+  );
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [testState, setTestState] = useState<ConnectionTestState>({ status: "idle" });
 
@@ -233,7 +239,7 @@ function ArrConnectionAccordionItem({
   async function handleSave() {
     setSaveState("saving");
     try {
-      const nextConfig = adapter.writeConfig(config, { base_url: baseUrl, enabled });
+      const nextConfig = adapter.writeConfig(config, { base_url: baseUrl, enabled, ...options });
       await saveArrConfig(nextConfig);
       if (apiKeyDirty) {
         if (apiKey.trim()) {
@@ -368,6 +374,21 @@ function ArrConnectionAccordionItem({
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
             {adapter.enabledLabel}
           </label>
+
+          {enabled &&
+            adapter.options?.map(({ key, label }) => (
+              <label key={key} className="-mt-1 flex items-center gap-2 pl-6 text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={options[key] ?? true}
+                  onChange={(e) => {
+                    const checked = e.currentTarget.checked;
+                    setOptions((current) => ({ ...current, [key]: checked }));
+                  }}
+                />
+                {label}
+              </label>
+            ))}
 
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <Button variant="secondary" onClick={handleTestConnection} disabled={testState.status === "testing"}>
