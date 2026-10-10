@@ -6,8 +6,7 @@ import { getSettings, applyAccentColor } from "./lib/settingsStore";
 import TitleBar from "./components/TitleBar";
 import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
-import ServerListScreen from "./screens/ServerListScreen";
-import ConnectServerScreen from "./screens/ConnectServerScreen";
+import ServerGate from "./screens/ServerGate";
 import LoginScreen from "./screens/LoginScreen";
 import HomeScreen from "./screens/HomeScreen";
 import LibrariesScreen from "./screens/LibrariesScreen";
@@ -63,8 +62,10 @@ function AppRoutes() {
           }
         />
       )}
-      <Route path="/servers" element={<ServerListScreen />} />
-      <Route path="/connect" element={<ConnectServerScreen />} />
+      <Route path="/servers" element={<ServerGate />} />
+      {/* Connecting a server is now the login screen's own first step. */}
+      <Route path="/connect" element={<Navigate to="/login" replace />} />
+      <Route path="/login" element={<LoginScreen />} />
       <Route path="/login/:serverId" element={<LoginScreen />} />
       {/* PlayerScreen has no AppShell chrome (see its own doc comment) so
           it stays outside the AppShell layout route, with its own

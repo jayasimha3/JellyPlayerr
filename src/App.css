@@ -31,6 +31,20 @@
 
   --font-sans: Inter, "Segoe UI", Avenir, Helvetica, Arial, sans-serif;
   --font-serif: Fraunces, "Iowan Old Style", Georgia, serif;
+
+  /* Short fade-up used when the login column swaps between its connect
+     and sign-in steps (keyed remount replays it). */
+  --animate-rise: rise 0.35s ease-out both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }
 
 :root {

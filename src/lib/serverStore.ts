@@ -43,3 +43,14 @@ export function getToken(serverId: string): Promise<StoredCredential | null> {
 export function deleteToken(serverId: string): Promise<void> {
   return invoke("delete_token", { serverId });
 }
+
+/** The most recently signed-in server id: restores its saved session on launch, and preselects it on the login screen. */
+const LAST_SERVER_KEY = "jellyplayerr-last-server-id";
+
+export function getLastServerId(): string | null {
+  return localStorage.getItem(LAST_SERVER_KEY);
+}
+
+export function setLastServerId(serverId: string): void {
+  localStorage.setItem(LAST_SERVER_KEY, serverId);
+}

@@ -4,10 +4,12 @@ import type { Api } from "@jellyfin/sdk";
 import { authenticate, createAuthenticatedApi, revokeSession } from "./jellyfin";
 import {
   deleteToken,
+  getLastServerId,
   getToken,
   listServers,
   saveServer,
   saveToken,
+  setLastServerId,
   type SavedServer,
 } from "./serverStore";
 
@@ -30,9 +32,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** The most recently used server id, so we know which saved session to restore. */
-const LAST_SERVER_KEY = "jellyplayerr-last-server-id";
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | undefined>(undefined);
   const [restoring, setRestoring] = useState(true);
@@ -41,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const lastServerId = localStorage.getItem(LAST_SERVER_KEY);
+        const lastServerId = getLastServerId();
         if (!lastServerId) return;
 
         const servers = await listServers();
@@ -70,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (server: SavedServer, username: string, password: string) => {
       const { api, userId, accessToken } = await authenticate(server.url, username, password);
       await saveToken(server.id, userId, accessToken);
-      localStorage.setItem(LAST_SERVER_KEY, server.id);
+      setLastServerId(server.id);
       setSession({ server, userId, api });
     },
     [],
@@ -81,7 +80,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await revokeSession(session.api);
       await deleteToken(session.server.id);
     }
-    localStorage.removeItem(LAST_SERVER_KEY);
+    // The last-server id is deliberately kept: with its token gone it can't
+    // restore a session, but it still tells the login screen which server
+    // to preselect next time.
     setSession(undefined);
   }, [session]);
 
