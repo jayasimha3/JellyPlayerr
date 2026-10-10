@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
 import { getArrConfig, subscribeArrConfig } from "../lib/arrConfigStore";
 import type { ArrConfig } from "../lib/arrConfigStore";
@@ -117,6 +117,7 @@ export default function AppShell() {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const [searchTerm, setSearchTerm] = useState("");
   const [sonarrEnabled, setSonarrEnabled] = useState(false);
   const [radarrEnabled, setRadarrEnabled] = useState(false);
@@ -129,6 +130,11 @@ export default function AppShell() {
   // the user starts typing from a non-/search screen, so clearing the box
   // lands them back where they were instead of on an empty /search page.
   const returnToRef = useRef<string | null>(null);
+  // Remembers each page's scroll offset (keyed on pathname+search) so
+  // navigating back (browser/back-button POP) restores it instead of
+  // landing at the top like a fresh visit (PUSH/REPLACE) does.
+  const scrollPositionsRef = useRef(new Map<string, number>());
+  const scrollKey = `${location.pathname}${location.search}`;
   // Home is the app's root destination — there's nothing meaningful within
   // the app to go back to from there, so the back button is hidden there.
   const showBackButton = location.pathname !== "/";
@@ -358,9 +364,18 @@ export default function AppShell() {
         <OverlayScrollbar
           as="main"
           // Each new page starts at the top instead of inheriting the
-          // previous page's scroll offset. Keyed on pathname only, so the
-          // search bar's per-keystroke ?q= updates don't jump the results.
+          // previous page's scroll offset — except on a back/forward (POP)
+          // navigation, which restores the offset that page was scrolled
+          // to when the user left it. Keyed on pathname only (not search),
+          // so the search bar's per-keystroke ?q= updates don't jump the
+          // results back to the top.
           resetScrollKey={location.pathname}
+          initialScrollTop={
+            navigationType === "POP" ? scrollPositionsRef.current.get(scrollKey) ?? 0 : 0
+          }
+          onScrollChange={(scrollTop) => {
+            scrollPositionsRef.current.set(scrollKey, scrollTop);
+          }}
           className={`h-full min-w-0 ${
             // The back button/search row floats at top-5 and is ~44px tall,
             // so a plain pt-6 (24px) leaves its content sitting underneath

@@ -30,7 +30,9 @@ export default function OverlayScrollbar({
   wrapperClassName = "min-h-0 min-w-0 flex-1",
   as: Wrapper = "div",
   onClick,
+  onScrollChange,
   resetScrollKey,
+  initialScrollTop,
 }: {
   children: ReactNode;
   className?: string;
@@ -40,11 +42,28 @@ export default function OverlayScrollbar({
   as?: "div" | "main";
   /** Forwarded to the actual scroll container (e.g. a modal panel's stopPropagation guard against its backdrop's onClick). */
   onClick?: React.MouseEventHandler<HTMLDivElement>;
-  /** Scrolls back to the top whenever this value changes — e.g. AppShell passes the route path so each page starts at the top. */
+  /** Fired on every scroll event with the current scrollTop — e.g. AppShell uses this to remember each page's offset for back/forward restoration. */
+  onScrollChange?: (scrollTop: number) => void;
+  /** Resets scroll to `initialScrollTop` (default 0) whenever this value changes — e.g. AppShell passes the route path so each page starts at the right offset. */
   resetScrollKey?: string;
+  /** Scroll offset to apply when resetScrollKey changes, instead of 0 — e.g. AppShell passes a remembered offset when navigating back. */
+  initialScrollTop?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  // Ref (not a dep) so a new onScrollChange identity each render doesn't
+  // tear down and reattach the scroll listener below.
+  const onScrollChangeRef = useRef(onScrollChange);
+  onScrollChangeRef.current = onScrollChange;
+  // A restore (from resetScrollKey changing) that hasn't "stuck" yet — the
+  // target page's content often isn't there yet at the moment of the route
+  // change (e.g. PageReveal holds children back until its own async data
+  // arrives), so the content's scrollHeight may still be too short to
+  // actually hold the offset we want. Re-applied on every recompute (which
+  // already runs off a ResizeObserver/MutationObserver covering exactly
+  // this kind of async content arriving) until it fits, then cleared so
+  // normal scrolling takes back over.
+  const pendingRestoreRef = useRef<number | null>(null);
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [flashing, setFlashing] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -59,6 +78,20 @@ export default function OverlayScrollbar({
   const recompute = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const pending = pendingRestoreRef.current;
+    if (pending !== null) {
+      const maxScrollTop = el.scrollHeight - el.clientHeight;
+      // Apply as much of it as currently fits — content still arriving in
+      // pieces (e.g. a grid streaming in more cards) means maxScrollTop
+      // grows across several recompute calls, so keep nudging scrollTop
+      // up to match rather than waiting for one call where it all fits.
+      el.scrollTop = Math.min(pending, Math.max(maxScrollTop, 0));
+      // Only stop chasing once there's enough room for the full target —
+      // otherwise a user scroll that arrives mid-load would get overwritten
+      // by the next recompute still holding a stale, now-smaller pending
+      // value.
+      if (maxScrollTop >= pending) pendingRestoreRef.current = null;
+    }
     const { scrollTop, scrollHeight, clientHeight } = el;
     if (scrollHeight <= clientHeight) {
       setThumb((prev) => (prev === null ? prev : null));
@@ -89,6 +122,7 @@ export default function OverlayScrollbar({
     const onScroll = () => {
       recompute();
       flash();
+      onScrollChangeRef.current?.(el.scrollTop);
     };
     el.addEventListener("scroll", onScroll);
 
@@ -112,10 +146,16 @@ export default function OverlayScrollbar({
     };
   }, [recompute, flash]);
 
-  // Layout effect so the reset lands before the new content's first paint,
-  // not one frame after it.
+  // Layout effect so the reset/restore lands before the new content's
+  // first paint, not one frame after it. Sets the pending target (chased
+  // by recompute, above, as content keeps arriving) rather than just
+  // stamping scrollTop once — at this exact moment the new page's content
+  // frequently isn't mounted yet (see recompute's own comment).
   useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    const target = initialScrollTop ?? 0;
+    pendingRestoreRef.current = target;
+    if (scrollRef.current) scrollRef.current.scrollTop = target;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally ignores initialScrollTop changes outside a resetScrollKey change (see AppShell, which only updates it alongside the path)
   }, [resetScrollKey]);
 
   function handleThumbPointerDown(e: React.PointerEvent) {
