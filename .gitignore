@@ -12,6 +12,7 @@ dist
 dist-ssr
 dist-portable
 *.local
+Feature Notes.md
 
 # Editor directories and files
 .vscode/*

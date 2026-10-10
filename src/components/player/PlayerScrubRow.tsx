@@ -184,16 +184,19 @@ interface EndsAtLabelProps {
 /**
  * Wall-clock time playback will reach the end, at today's rate (no
  * allowance for pauses) — only meaningful once mpv has reported a real
- * duration, and only shown while actually playing (frozen/misleading
- * while paused, since the remaining-time countdown isn't advancing).
+ * duration. While paused, keeps showing the last computed time rather
+ * than updating (the countdown isn't advancing) or disappearing.
  */
 export const EndsAtLabel = memo(function EndsAtLabel({ store, duration, paused }: EndsAtLabelProps) {
   // Whole seconds are enough for a minute-resolution label — the 4Hz
   // store notifications then bail out without re-rendering 3 times in 4.
   const wholeSeconds = useSyncExternalStore(store.subscribe, () => Math.floor(store.get()));
-  if (duration <= 0 || paused) return null;
-  const label = formatClockTime(new Date(Date.now() + (duration - wholeSeconds) * 1000));
-  return <span className="player-ends-at">Ends at {label}</span>;
+  const frozenLabelRef = useRef<string | null>(null);
+  if (duration <= 0) return null;
+  if (!paused || frozenLabelRef.current == null) {
+    frozenLabelRef.current = formatClockTime(new Date(Date.now() + (duration - wholeSeconds) * 1000));
+  }
+  return <span className="player-ends-at">Ends at {frozenLabelRef.current}</span>;
 });
 
 function formatClock(seconds: number): string {

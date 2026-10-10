@@ -562,7 +562,11 @@ input[type="range"].player-volume-bar::-moz-range-thumb {
 
 .player-menu {
   position: absolute;
-  bottom: 74px;
+  /* Clears .player-controls-bottom's own stack (18px bottom padding + the
+     scrub row + 10px row gap + the 40px-tall transport buttons) plus a
+     small breathing gap — tuned against the actual rendered bar rather
+     than guessed, since the two aren't in the same flex flow. */
+  bottom: 106px;
   right: 28px;
   z-index: 2;
   pointer-events: auto;

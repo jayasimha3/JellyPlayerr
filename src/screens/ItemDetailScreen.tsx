@@ -16,7 +16,7 @@ import RadarrIcon from "../components/radarr/RadarrIcon";
 import SonarrInteractiveSearchModal from "../components/sonarr/InteractiveSearchModal";
 import RadarrInteractiveSearchModal from "../components/radarr/InteractiveSearchModal";
 import { useAuth } from "../lib/AuthContext";
-import { formatRuntime, joinMeta } from "../lib/format";
+import { formatEndTime, formatRuntime, joinMeta } from "../lib/format";
 import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
 import { getMediaInfoSummary } from "../lib/mediaInfo";
@@ -250,8 +250,11 @@ function fromJellyfinItem(
   const resumable = opts.isPlayable && Boolean(item.UserData?.PlaybackPositionTicks);
   const runtimeTicks = item.RunTimeTicks;
   const positionTicks = item.UserData?.PlaybackPositionTicks;
-  const remainingLabel =
-    resumable && runtimeTicks ? formatRuntime(runtimeTicks - (positionTicks ?? 0)) : undefined;
+  const remainingTicks = runtimeTicks ? runtimeTicks - (positionTicks ?? 0) : undefined;
+  const remainingLabel = resumable && remainingTicks ? formatRuntime(remainingTicks) : undefined;
+  const endTimeLabel = opts.isPlayable
+    ? formatEndTime(resumable ? remainingTicks : runtimeTicks)
+    : undefined;
 
   const people = item.People ?? [];
   const directors = people.filter((p) => p.Type === PersonKind.Director).map((p) => p.Name);
@@ -283,6 +286,7 @@ function fromJellyfinItem(
       formatRuntime(item.RunTimeTicks),
       item.OfficialRating,
       item.CommunityRating ? `★ ${item.CommunityRating.toFixed(1)}` : undefined,
+      endTimeLabel ? `Ends at ${endTimeLabel}` : undefined,
     ),
     overview: isEpisode ? undefined : item.Overview ?? undefined,
     genres: item.Genres ?? [],
