@@ -194,6 +194,7 @@ export default function HomeScreen() {
                 title="Recently Added"
                 api={session.api}
                 items={activeLibrary.items}
+                contentKey={activeLibrary.id}
                 tabs={
                   shelves.libraries.length > 1 && (
                     <ShelfTabs
@@ -218,6 +219,7 @@ export default function HomeScreen() {
               <div className="page-reveal">
                 <Shelf
                   title="Trending"
+                  contentKey={trendingTab}
                   tabs={<ShelfTabs label="Media type" tabs={TRENDING_TABS} active={trendingTab} onChange={setTrendingTab} />}
                   trailing={<span className="text-xs text-text-faint">via Seerr</span>}
                 >

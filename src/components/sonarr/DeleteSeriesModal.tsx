@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Button from "../ui/Button";
 import { deleteSeries, type SonarrSeries } from "../../lib/sonarr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 interface DeleteSeriesModalProps {
   baseUrl: string;
@@ -18,7 +19,8 @@ interface DeleteSeriesModalProps {
  * different in how reversible they are (removing Sonarr's record is cheap
  * to undo by re-adding the series; deleting the on-disk files is not).
  */
-export default function DeleteSeriesModal({ baseUrl, apiKey, series, onClose, onDeleted }: DeleteSeriesModalProps) {
+export default function DeleteSeriesModal({ baseUrl, apiKey, series, onClose: onCloseProp, onDeleted }: DeleteSeriesModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +38,8 @@ export default function DeleteSeriesModal({ baseUrl, apiKey, series, onClose, on
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex w-[28rem] flex-col gap-4 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
@@ -88,6 +89,6 @@ export default function DeleteSeriesModal({ baseUrl, apiKey, series, onClose, on
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -13,6 +13,7 @@ import {
   type SonarrSeriesType,
   type SonarrTag,
 } from "../../lib/sonarr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 const SERIES_TYPES: Array<{ id: SonarrSeriesType; label: string }> = [
   { id: "standard", label: "Standard" },
@@ -51,7 +52,8 @@ interface EditSeriesModalProps {
  * sonarr_update_series's doc comment), so this builds off the `series` prop
  * it's handed rather than fetching its own copy.
  */
-export default function EditSeriesModal({ baseUrl, apiKey, series, onClose, onSaved }: EditSeriesModalProps) {
+export default function EditSeriesModal({ baseUrl, apiKey, series, onClose: onCloseProp, onSaved }: EditSeriesModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [qualityProfiles, setQualityProfiles] = useState<SonarrQualityProfile[] | null>(null);
   const [rootFolders, setRootFolders] = useState<SonarrRootFolder[] | null>(null);
   const [tags, setTags] = useState<SonarrTag[] | null>(null);
@@ -151,9 +153,8 @@ export default function EditSeriesModal({ baseUrl, apiKey, series, onClose, onSa
   const loading = !qualityProfiles || !rootFolders || !tags;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <OverlayScrollbar
-        onClick={(e) => e.stopPropagation()}
         wrapperClassName="max-h-[85vh] w-[32rem]"
         className="max-h-[85vh] flex flex-col gap-5 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
@@ -341,6 +342,6 @@ export default function EditSeriesModal({ baseUrl, apiKey, series, onClose, onSa
           </div>
         )}
       </OverlayScrollbar>
-    </div>
+    </Modal>
   );
 }

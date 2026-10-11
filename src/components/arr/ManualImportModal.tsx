@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Button from "../ui/Button";
+import Modal, { useModalExit } from "../ui/Modal";
 
 interface ManualImportFile {
   id: number;
@@ -54,9 +55,10 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
   executeImport,
   renderMatch,
   toCommandFile,
-  onClose,
+  onClose: onCloseProp,
   onImported,
 }: ManualImportModalProps<TFile>) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [items, setItems] = useState<TFile[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -106,9 +108,8 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex max-h-[85vh] w-[80vw] max-w-3xl flex-col gap-4 overflow-hidden rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
@@ -209,6 +210,6 @@ export default function ManualImportModal<TFile extends ManualImportFile>({
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

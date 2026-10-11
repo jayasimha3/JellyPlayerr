@@ -14,6 +14,7 @@ import {
   type SeerrService,
   type SeerrServiceDetail,
 } from "../../lib/seerr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 /** Same wording as ItemDetailScreen's seerrStatusLabel, plus an explicit "Not requested" for a season with no status at all — shown for every season row here (ItemDetailScreen's Seerr branch only shows a pill when there IS a status, since unrequested is just the unlabeled default there). */
 function seasonStatusLabel(status: SeerrMediaStatus | undefined): string {
@@ -74,9 +75,10 @@ export default function SeerrRequestModal({
   title,
   seasons,
   existingSeasonStatus,
-  onClose,
+  onClose: onCloseProp,
   onRequested,
 }: SeerrRequestModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [services, setServices] = useState<SeerrService[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -218,9 +220,8 @@ export default function SeerrRequestModal({
   const loading = !services && !loadError;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <OverlayScrollbar
-        onClick={(e) => e.stopPropagation()}
         wrapperClassName="max-h-[85vh] w-[32rem]"
         className="max-h-[85vh] flex flex-col gap-5 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
@@ -377,6 +378,6 @@ export default function SeerrRequestModal({
           </div>
         )}
       </OverlayScrollbar>
-    </div>
+    </Modal>
   );
 }

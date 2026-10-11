@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Button from "../ui/Button";
 import { deleteMovie, type RadarrMovie } from "../../lib/radarr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 interface DeleteMovieModalProps {
   baseUrl: string;
@@ -11,7 +12,8 @@ interface DeleteMovieModalProps {
 }
 
 /** Confirmation modal for removing a movie from Radarr. Mirrors Sonarr's DeleteSeriesModal exactly. */
-export default function DeleteMovieModal({ baseUrl, apiKey, movie, onClose, onDeleted }: DeleteMovieModalProps) {
+export default function DeleteMovieModal({ baseUrl, apiKey, movie, onClose: onCloseProp, onDeleted }: DeleteMovieModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +31,8 @@ export default function DeleteMovieModal({ baseUrl, apiKey, movie, onClose, onDe
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex w-[28rem] flex-col gap-4 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
@@ -80,6 +81,6 @@ export default function DeleteMovieModal({ baseUrl, apiKey, movie, onClose, onDe
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -9,6 +10,8 @@ interface ShelfProps {
   tabs?: ReactNode;
   /** Pushed to the far right of the header — e.g. a "See all" link or source label. */
   trailing?: ReactNode;
+  /** Identifies what the row is showing (e.g. the active tab) — changing it fades the new cards in. */
+  contentKey?: string;
   children: ReactNode;
 }
 
@@ -17,7 +20,16 @@ interface ShelfProps {
  * Takes its cards as children so non-Jellyfin cards (Seerr results) can
  * reuse the exact same header and scroll treatment as ShelfRow.
  */
-export function Shelf({ title, tabs, trailing, children }: ShelfProps) {
+export function Shelf({ title, tabs, trailing, contentKey, children }: ShelfProps) {
+  // Only a *change* of contentKey animates — the row's first render is
+  // already covered by its page's own reveal.
+  const [shownKey, setShownKey] = useState(contentKey);
+  const [swapped, setSwapped] = useState(false);
+  if (contentKey !== shownKey) {
+    setShownKey(contentKey);
+    setSwapped(true);
+  }
+
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <div className="flex items-baseline gap-5">
@@ -34,8 +46,15 @@ export function Shelf({ title, tabs, trailing, children }: ShelfProps) {
           its neighbors, but the first/last card's outer edge butts
           straight against this container's own edge with no such slack.
           The matching -mx/-my negative margins cancel the padding's effect
-          on layout spacing between this row and its siblings. */}
-      <div className="-mx-4 -my-4 flex min-w-0 gap-4 overflow-x-auto px-4 py-4">{children}</div>
+          on layout spacing between this row and its siblings. Keyed on
+          contentKey so a tab switch remounts it, replaying .shelf-swap and
+          starting the new set scrolled to its beginning. */}
+      <div
+        key={contentKey}
+        className={`-mx-4 -my-4 flex min-w-0 gap-4 overflow-x-auto px-4 py-4 ${swapped ? "shelf-swap" : ""}`}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -47,14 +66,15 @@ interface ShelfRowProps {
   aspect?: "portrait" | "wide";
   tabs?: ReactNode;
   trailing?: ReactNode;
+  contentKey?: string;
 }
 
 /** A Shelf of Jellyfin media cards. Renders nothing if empty. */
-export default function ShelfRow({ title, api, items, aspect, tabs, trailing }: ShelfRowProps) {
+export default function ShelfRow({ title, api, items, aspect, tabs, trailing, contentKey }: ShelfRowProps) {
   if (items.length === 0) return null;
 
   return (
-    <Shelf title={title} tabs={tabs} trailing={trailing}>
+    <Shelf title={title} tabs={tabs} trailing={trailing} contentKey={contentKey}>
       {items.map((item) => (
         <MediaCard key={item.Id} api={api} item={item} aspect={aspect} />
       ))}

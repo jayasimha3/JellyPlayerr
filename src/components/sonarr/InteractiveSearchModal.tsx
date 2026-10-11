@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getReleasesForEpisode, grabRelease, type SonarrRelease } from "../../lib/sonarr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 function formatSize(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
@@ -129,9 +130,10 @@ export default function InteractiveSearchModal({
   apiKey,
   episodeId,
   episodeTitle,
-  onClose,
+  onClose: onCloseProp,
   onGrabbed,
 }: InteractiveSearchModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [releases, setReleases] = useState<SonarrRelease[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [grabbingGuid, setGrabbingGuid] = useState<string | null>(null);
@@ -176,12 +178,8 @@ export default function InteractiveSearchModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
-      onClick={onClose}
-    >
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex max-h-[85vh] w-[96vw] flex-col gap-4 overflow-hidden rounded-xl border border-border bg-bg p-6 shadow-2xl 2xl:w-[88vw]"
       >
         <div className="flex items-center justify-between gap-4">
@@ -321,6 +319,6 @@ export default function InteractiveSearchModal({
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

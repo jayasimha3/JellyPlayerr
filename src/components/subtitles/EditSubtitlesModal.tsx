@@ -12,6 +12,7 @@ import {
   type CultureDto,
   type RemoteSubtitleInfo,
 } from "../../lib/subtitles";
+import Modal, { useModalExit } from "../ui/Modal";
 
 /** Preferred default language for the search picker: the item's own audio/subtitle language if it has one, else English. */
 function defaultLanguage(streams: MediaStream[]): string {
@@ -64,9 +65,10 @@ export default function EditSubtitlesModal({
   itemTitle,
   mediaStreams,
   runtimeTicks,
-  onClose,
+  onClose: onCloseProp,
   onChanged,
 }: EditSubtitlesModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const subtitleStreams = useMemo(
     () => mediaStreams.filter((s) => s.Type === MediaStreamType.Subtitle),
     [mediaStreams],
@@ -146,9 +148,8 @@ export default function EditSubtitlesModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex max-h-[85vh] w-[56rem] flex-col gap-5 overflow-hidden rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
@@ -361,6 +362,6 @@ export default function EditSubtitlesModal({
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

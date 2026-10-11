@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Button from "../ui/Button";
 import { deleteMedia } from "../../lib/seerr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 interface DeleteMediaModalProps {
   baseUrl: string;
@@ -29,9 +30,10 @@ export default function DeleteMediaModal({
   is4k,
   title,
   targetLabel,
-  onClose,
+  onClose: onCloseProp,
   onDeleted,
 }: DeleteMediaModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,9 +50,8 @@ export default function DeleteMediaModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <div
-        onClick={(e) => e.stopPropagation()}
         className="flex w-[28rem] flex-col gap-4 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-4">
@@ -86,6 +87,6 @@ export default function DeleteMediaModal({
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

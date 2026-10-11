@@ -24,6 +24,7 @@ export default function WatchlistHomePanel({ api, watchlist }: { api: Api; watch
   return (
     <Shelf
       title="Watchlist"
+      contentKey={active}
       tabs={<ShelfTabs label="Watchlist type" tabs={WATCHLIST_TABS} active={active} onChange={setTab} />}
       trailing={
         <Link to="/libraries" className="text-[13px] text-text-muted no-underline hover:text-text hover:underline">

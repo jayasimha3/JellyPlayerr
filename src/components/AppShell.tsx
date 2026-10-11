@@ -10,6 +10,7 @@ import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
 import SeerrIcon from "./seerr/SeerrIcon";
 import OverlayScrollbar from "./ui/OverlayScrollbar";
+import { useSlidingIndicator } from "./ui/useSlidingIndicator";
 
 interface NavItem {
   to: string;
@@ -135,6 +136,11 @@ export default function AppShell() {
   // landing at the top like a fresh visit (PUSH/REPLACE) does.
   const scrollPositionsRef = useRef(new Map<string, number>());
   const scrollKey = `${location.pathname}${location.search}`;
+  // One highlight per rail group (see .nav-indicator in App.css).
+  const navMainRef = useRef<HTMLDivElement>(null);
+  const navMainIndicatorRef = useRef<HTMLDivElement>(null);
+  const navBottomRef = useRef<HTMLDivElement>(null);
+  const navBottomIndicatorRef = useRef<HTMLDivElement>(null);
   // Home is the app's root destination — there's nothing meaningful within
   // the app to go back to from there, so the back button is hidden there.
   const showBackButton = location.pathname !== "/";
@@ -160,6 +166,11 @@ export default function AppShell() {
     ...(seerrEnabled ? [REQUESTS_NAV_ITEM] : []),
   ];
   const maintenanceEnabled = sonarrEnabled || radarrEnabled || prowlarrEnabled;
+  // Keyed on the item set too, so a tab appearing/disappearing (an
+  // integration toggled in Settings) re-places the highlight right away.
+  const navIndicatorKey = `${location.pathname}|${navItems.length}|${maintenanceEnabled}`;
+  useSlidingIndicator(navMainRef, navMainIndicatorRef, '[aria-current="page"]', navIndicatorKey);
+  useSlidingIndicator(navBottomRef, navBottomIndicatorRef, '[aria-current="page"]', navIndicatorKey);
 
   useEffect(() => {
     // Read once at mount (cached in arrConfigStore), then kept current via
@@ -232,7 +243,12 @@ export default function AppShell() {
           main column's own border-l (below) draws this entire edge now,
           straight for most of its length and curving only at the top. */}
       <nav className="flex h-full w-16 flex-shrink-0 flex-col items-center bg-surface py-4.5">
-        <div className="flex flex-1 flex-col gap-1.5">
+        {/* Each group's active-item highlight is one element that slides
+            between its items (see useSlidingIndicator), painted beneath
+            them: each item is itself `relative`, so it stacks above this
+            earlier positioned sibling. */}
+        <div ref={navMainRef} className="relative flex flex-1 flex-col gap-1.5">
+          <div ref={navMainIndicatorRef} className="nav-indicator" aria-hidden />
           {navItems.map((item) => {
             const active = item.activeMatch(location.pathname);
             return (
@@ -241,8 +257,8 @@ export default function AppShell() {
                 to={item.to}
                 title={item.label}
                 aria-current={active ? "page" : undefined}
-                className={`flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
-                  active ? "bg-accent/15 text-accent" : "text-text-muted hover:bg-white/5 hover:text-text"
+                className={`relative flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
+                  active ? "text-accent" : "text-text-muted hover:bg-white/5 hover:text-text"
                 }`}
               >
                 {item.icon}
@@ -250,15 +266,16 @@ export default function AppShell() {
             );
           })}
         </div>
-        <div className="flex flex-col items-center gap-1.5">
+        <div ref={navBottomRef} className="relative flex flex-col items-center gap-1.5">
+          <div ref={navBottomIndicatorRef} className="nav-indicator" aria-hidden />
           {maintenanceEnabled && (
             <Link
               to={MAINTENANCE_NAV_ITEM.to}
               title={MAINTENANCE_NAV_ITEM.label}
               aria-current={MAINTENANCE_NAV_ITEM.activeMatch(location.pathname) ? "page" : undefined}
-              className={`flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
+              className={`relative flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
                 MAINTENANCE_NAV_ITEM.activeMatch(location.pathname)
-                  ? "bg-accent/15 text-accent"
+                  ? "text-accent"
                   : "text-text-muted hover:bg-white/5 hover:text-text"
               }`}
             >
@@ -269,9 +286,9 @@ export default function AppShell() {
             to="/settings"
             title="Settings"
             aria-current={location.pathname === "/settings" ? "page" : undefined}
-            className={`flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
+            className={`relative flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors ${
               location.pathname === "/settings"
-                ? "bg-accent/15 text-accent"
+                ? "text-accent"
                 : "text-text-muted hover:bg-white/5 hover:text-text"
             }`}
           >

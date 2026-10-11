@@ -12,6 +12,7 @@ import {
   type RadarrMovie,
   type RadarrTag,
 } from "../../lib/radarr";
+import Modal, { useModalExit } from "../ui/Modal";
 
 /** Radarr's own Minimum Availability options on the Edit Movie dialog. */
 const MINIMUM_AVAILABILITY: Array<{ id: string; label: string }> = [
@@ -52,7 +53,8 @@ interface EditMovieModalProps {
  * radarr_update_movie's doc comment), so this builds off the `movie` prop
  * it's handed rather than fetching its own copy.
  */
-export default function EditMovieModal({ baseUrl, apiKey, movie, onClose, onSaved }: EditMovieModalProps) {
+export default function EditMovieModal({ baseUrl, apiKey, movie, onClose: onCloseProp, onSaved }: EditMovieModalProps) {
+  const { close: onClose, modalProps } = useModalExit(onCloseProp);
   const [qualityProfiles, setQualityProfiles] = useState<RadarrQualityProfile[] | null>(null);
   const [rootFolders, setRootFolders] = useState<RadarrRootFolder[] | null>(null);
   const [tags, setTags] = useState<RadarrTag[] | null>(null);
@@ -148,9 +150,8 @@ export default function EditMovieModal({ baseUrl, apiKey, movie, onClose, onSave
   const loading = !qualityProfiles || !rootFolders || !tags;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <Modal {...modalProps}>
       <OverlayScrollbar
-        onClick={(e) => e.stopPropagation()}
         wrapperClassName="max-h-[85vh] w-[32rem]"
         className="max-h-[85vh] flex flex-col gap-5 rounded-xl border border-border bg-bg p-6 shadow-2xl"
       >
@@ -309,6 +310,6 @@ export default function EditMovieModal({ baseUrl, apiKey, movie, onClose, onSave
           </div>
         )}
       </OverlayScrollbar>
-    </div>
+    </Modal>
   );
 }
