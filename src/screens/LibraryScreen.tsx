@@ -4,7 +4,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import MediaCard from "../components/MediaCard";
 import PageReveal from "../components/ui/PageReveal";
 import { useAuth } from "../lib/AuthContext";
-import { getLibraryItems, ItemSortBy, SortOrder } from "../lib/library";
+import { BaseItemKind, getLibraryItems, ItemSortBy, SortOrder } from "../lib/library";
 
 const PAGE_SIZE = 60;
 
@@ -44,6 +44,9 @@ export default function LibraryScreen() {
     const sort = SORT_OPTIONS[sortIndex];
     getLibraryItems(session.api, session.userId, {
       parentId: libraryId,
+      // The query is recursive, so without a type filter TV libraries also
+      // return every season (and episode) as its own grid entry.
+      includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.BoxSet, BaseItemKind.Video],
       startIndex,
       limit: PAGE_SIZE,
       sortBy: [sort.sortBy],
