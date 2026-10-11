@@ -328,7 +328,11 @@ export default function AppShell() {
           can never bend with this one's radius. border-l alone now draws
           the entire rail/content seam, straight for most of its height and
           curving only where it meets border-t at the rounded corner. */}
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-2xl border-t border-l border-border bg-bg">
+      {/* Full-card variant: this wrapper adds an 8px bezel of the frame's
+          bg-surface on the right and bottom, and the card below rounds and
+          borders all four sides, so the page reads as one inset card. */}
+      <div className="flex min-w-0 flex-1 pr-2 pb-2">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-bg">
         <div className="absolute left-8 top-5 z-10 flex w-full max-w-[420px] items-center gap-2.5">
           {showBackButton && (
             <button
@@ -407,6 +411,7 @@ export default function AppShell() {
             </PageLoadingContext.Provider>
           </FullBleedContext.Provider>
         </OverlayScrollbar>
+      </div>
       </div>
     </div>
   );
