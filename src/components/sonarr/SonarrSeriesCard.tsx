@@ -41,8 +41,8 @@ export default function SonarrSeriesCard({
   const { bar, label: statusLabel } = STATUS_COLOR[status];
 
   return (
-    <div className="group flex w-36 flex-shrink-0 flex-col gap-2 text-left transition-transform duration-150 ease-out hover:scale-[1.05] sm:w-40">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 hover:shadow-xl hover:shadow-black/40 hover:ring-accent">
+    <div className="media-card flex w-36 flex-shrink-0 flex-col gap-2 text-left sm:w-40">
+      <div className="media-card-art relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised">
         <button
           onClick={() => navigate(`/sonarr/series/${series.id}`)}
           aria-label={series.title}

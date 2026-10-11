@@ -46,9 +46,9 @@ export default function SeerrResultCard({ result }: SeerrResultCardProps) {
   return (
     <button
       onClick={() => navigate(target)}
-      className="group flex w-36 flex-shrink-0 flex-col gap-2 text-left transition-transform duration-150 ease-out hover:scale-[1.05] sm:w-40"
+      className="media-card flex w-36 flex-shrink-0 flex-col gap-2 text-left sm:w-40"
     >
-      <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 hover:shadow-xl hover:shadow-black/40 hover:ring-accent">
+      <div className="media-card-art relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-raised">
         {posterUrl ? (
           <FadeImage src={posterUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
         ) : (

@@ -44,9 +44,9 @@ export default function WatchlistHomePanel({ api, watchlist }: { api: Api; watch
           <Link
             key={entryKey(entry)}
             to={entryRoute(active, entry)}
-            className="group flex w-60 flex-shrink-0 flex-col gap-2 text-left no-underline transition-transform duration-150 ease-out hover:scale-[1.05]"
+            className="media-card group flex w-60 flex-shrink-0 flex-col gap-2 text-left no-underline"
           >
-            <div className="relative aspect-video overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 group-hover:shadow-xl group-hover:shadow-black/40 group-hover:ring-accent">
+            <div className="media-card-art relative aspect-video overflow-hidden rounded-lg bg-surface-raised">
               {imageUrl ? (
                 <FadeImage src={imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
               ) : (

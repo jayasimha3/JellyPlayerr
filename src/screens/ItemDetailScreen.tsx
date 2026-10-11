@@ -69,7 +69,20 @@ import rtAudFreshIcon from "../assets/ratings/rt_aud_fresh.svg";
 import rtAudRottenIcon from "../assets/ratings/rt_aud_rotten.svg";
 import imdbIcon from "../assets/ratings/imdb.svg";
 
-/** Rounded icon button for the hero's secondary actions (watchlist/favorite/watched toggle). */
+/** How long after a click a toggle's state flip still counts as that click's result (the flip waits on a server round trip). */
+const TOGGLE_CONFIRM_WINDOW_MS = 5000;
+
+/**
+ * Rounded icon button for the hero's secondary actions (watchlist/favorite/watched toggle).
+ *
+ * A toggle (one passed `active`) confirms the change once its state has
+ * actually flipped: turning on gives the button a small overshooting pop
+ * and draws any `data-draw` path in its icon (the watched check); turning
+ * off gives a quieter dip. Only a flip that follows a click on this button
+ * plays it — not the state arriving or changing for any other reason
+ * (e.g. the watchlist finishing loading). The icon's own fill fades via
+ * TOGGLE_FILL_CLASS.
+ */
 function IconButton({
   active,
   onClick,
@@ -83,9 +96,48 @@ function IconButton({
   title: string;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const clickedAtRef = useRef(0);
+  const prevActiveRef = useRef(active);
+
+  useEffect(() => {
+    if (prevActiveRef.current === active) return;
+    prevActiveRef.current = active;
+    const el = ref.current;
+    const clicked = performance.now() - clickedAtRef.current < TOGGLE_CONFIRM_WINDOW_MS;
+    if (!el || active === undefined || !clicked) return;
+    clickedAtRef.current = 0;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    if (active) {
+      el.animate([{ scale: 1 }, { scale: 1.15, offset: 0.4 }, { scale: 1 }], {
+        duration: 340,
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      });
+      for (const path of el.querySelectorAll("[data-draw]")) {
+        // Paths opt in with pathLength="1", so the dash covers the whole stroke.
+        path.animate([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], {
+          duration: 300,
+          delay: 60,
+          easing: "cubic-bezier(0.2, 0, 0, 1)",
+          fill: "backwards",
+        });
+      }
+    } else {
+      el.animate([{ scale: 1 }, { scale: 0.9, offset: 0.4 }, { scale: 1 }], {
+        duration: 220,
+        easing: "ease-out",
+      });
+    }
+  }, [active]);
+
   return (
     <button
-      onClick={onClick}
+      ref={ref}
+      onClick={() => {
+        if (active !== undefined) clickedAtRef.current = performance.now();
+        onClick();
+      }}
       disabled={disabled}
       title={title}
       aria-label={title}
@@ -100,6 +152,9 @@ function IconButton({
     </button>
   );
 }
+
+/** For a toggle icon's filled shape: fades the fill in/out (via fill-opacity) instead of snapping between fill="none" and a solid fill. */
+const TOGGLE_FILL_CLASS = "transition-[fill-opacity] duration-200 ease-out";
 
 /**
  * What the hero's primary action area shows — either a real Play/Resume
@@ -520,7 +575,16 @@ function DetailHero({
               disabled={vm.watchlist.disabled}
               title={vm.watchlist.onList ? "Remove from watchlist" : "Add to watchlist"}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill={vm.watchlist.onList ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                fillOpacity={vm.watchlist.onList ? 1 : 0}
+                stroke="currentColor"
+                strokeWidth="1.8"
+                className={TOGGLE_FILL_CLASS}
+              >
                 <path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1z" />
               </svg>
             </IconButton>
@@ -535,7 +599,16 @@ function DetailHero({
                   disabled={busy}
                   title={vm.isFavorite ? "Remove from favorites" : "Add to favorites"}
                 >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill={vm.isFavorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    fillOpacity={vm.isFavorite ? 1 : 0}
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    className={TOGGLE_FILL_CLASS}
+                  >
                     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z" />
                   </svg>
                 </IconButton>
@@ -547,7 +620,7 @@ function DetailHero({
                 title={vm.isPlayed ? "Mark unwatched" : "Mark watched"}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M20 6L9 17l-5-5" />
+                  <path data-draw pathLength={1} d="M20 6L9 17l-5-5" />
                 </svg>
               </IconButton>
             </>

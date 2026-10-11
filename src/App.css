@@ -134,23 +134,21 @@ body.player-active {
 
 /* ---- Page transitions ----
 
-   .page-reveal: PageReveal's wrapper, faded/slid in once a screen's data
-   (and hero image) is ready. Fill mode is `backwards`, not `both`, on
-   purpose: once the animation ends no transform remains on the wrapper —
-   a lingering transform (even translateY(0)) would make it the containing
-   block for every position: fixed descendant, breaking full-window modal
-   backdrops rendered inside a screen.
+   .page-reveal: PageReveal's wrapper, faded in once a screen's data (and
+   hero image) is ready. Opacity only, deliberately: it used to also rise
+   6px, and that slide put the page at fractional-pixel offsets on every
+   frame, which flashed a thin light line along the bottom of Home's and
+   the detail pages' heroes until it settled. Fill mode is `backwards`, not
+   `both`, so nothing lingers on the wrapper once the fade ends (and if a
+   transform is ever added back: a lingering one, even translateY(0),
+   would make the wrapper the containing block for every position: fixed
+   descendant, breaking full-window modal backdrops inside a screen).
 
    .fade-image: FadeImage's opacity transition (the opacity value itself
    comes from Tailwind's opacity-0/opacity-100). */
 @keyframes page-reveal {
   from {
     opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -330,6 +328,65 @@ body.player-active {
   animation: shelf-swap 280ms cubic-bezier(0, 0, 0, 1) backwards;
 }
 
+/* ---- Poster cards (MediaCard, SeerrResultCard, Sonarr/Radarr cards,
+   Home's watchlist cards) ----
+
+   Hovering a card lifts only its artwork — the title/year underneath stay
+   still and sharp, rather than the whole card scaling up and resampling
+   its text — with a longer, tighter shadow so the lift reads as height.
+   Pressing the card presses the artwork in, so a click is acknowledged
+   before the next page has loaded; pressing the play button presses just
+   that button, not the artwork beneath it. The play button grows in with
+   the hover overlay rather than just fading in at full size.
+
+   The resting 1px border ring is part of the same box-shadow (not a
+   Tailwind ring utility), so it eases to the accent along with the lift. */
+.media-card-art {
+  box-shadow: 0 0 0 1px var(--color-border);
+  transition:
+    scale 220ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 220ms ease-out;
+}
+
+.media-card:hover .media-card-art {
+  scale: 1.04;
+  box-shadow:
+    0 0 0 1px var(--color-accent),
+    0 18px 32px -12px rgb(0 0 0 / 0.65);
+}
+
+.media-card:active .media-card-art:not(:has(.media-card-play:active)) {
+  scale: 0.97;
+  transition-duration: 90ms;
+}
+
+.media-card-overlay {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.media-card:hover .media-card-overlay {
+  opacity: 1;
+}
+
+.media-card-play {
+  scale: 0.85;
+  transition: scale 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.media-card:hover .media-card-play {
+  scale: 1;
+}
+
+.media-card .media-card-play:hover {
+  scale: 1.08;
+}
+
+.media-card .media-card-play:active {
+  scale: 0.92;
+  transition-duration: 90ms;
+}
+
 /* ---- Hero scroll effects (detail pages and Home's HeroBanner) ----
 
    Scroll-driven (no JS): as the page scrolls, the hero backdrop drifts
@@ -386,6 +443,12 @@ body.player-active {
   }
   .tab-indicator {
     transition: opacity 150ms ease-out;
+  }
+  /* Still lift and press, just without the movement in between. */
+  .media-card-art,
+  .media-card-overlay,
+  .media-card-play {
+    transition: none;
   }
   .shelf-swap,
   .hero-backdrop,

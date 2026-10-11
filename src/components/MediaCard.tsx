@@ -47,13 +47,13 @@ export default function MediaCard({ api, item, aspect = "portrait" }: MediaCardP
 
   return (
     <div
-      className="group flex w-36 flex-shrink-0 flex-col gap-2 text-left transition-transform duration-150 ease-out hover:scale-[1.05] sm:w-40"
+      className="media-card flex w-36 flex-shrink-0 flex-col gap-2 text-left sm:w-40"
       style={wide ? { width: "15rem" } : undefined}
     >
       {/* A div, not a button: it hosts two independent controls (view
           details, play) and buttons cannot nest inside one another. */}
       <div
-        className={`relative overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border transition-shadow duration-150 hover:shadow-xl hover:shadow-black/40 hover:ring-accent ${
+        className={`media-card-art relative overflow-hidden rounded-lg bg-surface-raised ${
           wide ? "aspect-video" : "aspect-[2/3]"
         }`}
       >
@@ -82,11 +82,11 @@ export default function MediaCard({ api, item, aspect = "portrait" }: MediaCardP
         )}
         {/* Play affordance, shown on hover; a sibling of the detail button
             (not nested in it) so both stay independently clickable. */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-opacity duration-150 group-hover:bg-black/25 group-hover:opacity-100">
+        <div className="media-card-overlay pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
           <button
             onClick={handlePlay}
             aria-label={`Play ${item.Name}`}
-            className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-text/95 text-bg shadow-lg transition-transform hover:scale-110"
+            className="media-card-play pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-text/95 text-bg shadow-lg"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
               <path d="M3 2.5v11l10-5.5-10-5.5z" />
