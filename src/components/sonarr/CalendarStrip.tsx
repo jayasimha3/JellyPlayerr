@@ -1,12 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import type { SonarrCalendarEntry } from "../../lib/sonarr";
-import { groupCalendarByDay } from "../../lib/sonarrLibrary";
+import { collapseCalendarEntries, groupCalendarByDay } from "../../lib/sonarrLibrary";
 
 const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-
-function entryLabel(entry: SonarrCalendarEntry): string {
-  return `S${entry.seasonNumber}E${entry.episodeNumber}`;
-}
 
 /**
  * The "Coming up" section — a plain 7-column row with no card frame,
@@ -50,16 +46,16 @@ export default function CalendarStrip({ entries }: { entries: SonarrCalendarEntr
               </span>
             </div>
             {day.entries.length === 0 && <p className="text-xs text-text-faint">—</p>}
-            {day.entries.map((entry) => (
+            {collapseCalendarEntries(day.entries).map(({ key, entry, label }) => (
               <button
-                key={entry.id}
+                key={key}
                 onClick={() => navigate(`/sonarr/series/${entry.seriesId}`)}
                 className="flex flex-col text-left"
               >
                 <span className="truncate text-[13px] font-semibold text-text hover:underline">
                   {entry.series?.title ?? "Unknown series"}
                 </span>
-                <span className="truncate text-[11px] text-text-faint">{entryLabel(entry)}</span>
+                <span className="truncate text-[11px] text-text-faint">{label}</span>
               </button>
             ))}
           </div>

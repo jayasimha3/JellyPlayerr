@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { SonarrHistoryRecord, SonarrQueueItem } from "../../lib/sonarr";
+import { collapseHistoryRecords } from "../../lib/sonarrLibrary";
 
 function episodeLabel(item: {
   series?: { title: string };
@@ -36,7 +37,7 @@ export default function ActivityPanel({
   history: SonarrHistoryRecord[] | null;
 }) {
   const downloading = queue?.slice(0, 3) ?? [];
-  const recent = history?.filter(isImportedEvent).slice(0, 3) ?? [];
+  const recent = collapseHistoryRecords(history?.filter(isImportedEvent) ?? []).slice(0, 3);
 
   return (
     <section className="flex min-w-0 flex-col gap-4">
@@ -69,9 +70,11 @@ export default function ActivityPanel({
         <div className="flex flex-col gap-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-text-faint">Recent</p>
           {recent.length === 0 && <p className="text-xs text-text-faint">No history yet.</p>}
-          {recent.map((record) => (
-            <div key={record.id} className="flex items-center justify-between gap-2">
-              <p className="truncate text-[13px] text-text">{episodeLabel(record)}</p>
+          {recent.map(({ key, record, label }) => (
+            <div key={key} className="flex items-center justify-between gap-2">
+              <p className="truncate text-[13px] text-text">
+                {record.series && label ? `${record.series.title} · ${label}` : "Unknown episode"}
+              </p>
               <span className="flex-shrink-0 text-[11px] text-text-faint">
                 {new Date(record.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
               </span>

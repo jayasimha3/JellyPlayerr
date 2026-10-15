@@ -7,6 +7,7 @@ import {
   type SonarrCalendarEntry,
   type SonarrEpisode,
   type SonarrEpisodeFile,
+  type SonarrHistoryRecord,
   type SonarrQueueItem,
   type SonarrSeries,
 } from "./sonarr";
@@ -184,6 +185,78 @@ export function getCalendarWeekRange(): { start: Date; end: Date } {
   const end = dayOffset(6);
   end.setHours(23, 59, 59, 999);
   return { start: dayOffset(0), end };
+}
+
+/** One calendar row: a single episode, or every episode of one series+season airing the same day (a binge drop). */
+export interface CalendarGroup {
+  key: string;
+  /** Earliest-airing entry of the group — supplies series, seriesId and air time. */
+  entry: SonarrCalendarEntry;
+  /** "S2E5" for a lone episode, "S2E1–E3" for a short contiguous run, "S2 · 8 episodes" otherwise. */
+  label: string;
+}
+
+function groupLabel(season: number, episodes: number[]): string {
+  const sorted = [...episodes].sort((a, b) => a - b);
+  if (sorted.length === 1) return `S${season}E${sorted[0]}`;
+  const contiguous = sorted.every((n, i) => i === 0 || n === sorted[i - 1] + 1);
+  if (contiguous && sorted.length <= 3) return `S${season}E${sorted[0]}–E${sorted[sorted.length - 1]}`;
+  return `S${season} · ${sorted.length} episodes`;
+}
+
+/** An imported-history row, or several same-day imports of one series+season folded together. */
+export interface HistoryGroup {
+  key: string;
+  /** Newest record of the group (input is expected newest-first). */
+  record: SonarrHistoryRecord;
+  /** Same format as the calendar's labels; empty when the record has no episode info. */
+  label: string;
+}
+
+/**
+ * History counterpart of `collapseCalendarEntries`: folds records of the same
+ * series + season imported on the same local day into one row, keeping the
+ * order of first appearance. Only for the condensed overview panels — the
+ * full Activity screen lists every record.
+ */
+export function collapseHistoryRecords(records: SonarrHistoryRecord[]): HistoryGroup[] {
+  const groups = new Map<string, { record: SonarrHistoryRecord; episodes: number[] }>();
+  for (const record of records) {
+    const ep = record.episode;
+    const key = ep
+      ? `${new Date(record.date).toDateString()}-${record.seriesId}-${ep.seasonNumber}`
+      : `single-${record.id}`;
+    const group = groups.get(key);
+    if (group && ep) group.episodes.push(ep.episodeNumber);
+    else groups.set(key, { record, episodes: ep ? [ep.episodeNumber] : [] });
+  }
+  return [...groups].map(([key, { record, episodes }]) => ({
+    key,
+    record,
+    label: record.episode ? groupLabel(record.episode.seasonNumber, episodes) : "",
+  }));
+}
+
+/**
+ * Collapses episodes of the same series + season airing on the same local day
+ * into one row, so a show that drops its whole season at once shows as a
+ * single entry instead of one per episode. Order follows first appearance.
+ */
+export function collapseCalendarEntries(entries: SonarrCalendarEntry[]): CalendarGroup[] {
+  const groups = new Map<string, { entry: SonarrCalendarEntry; episodes: number[] }>();
+  for (const entry of entries) {
+    const raw = entry.airDateUtc ?? entry.airDate;
+    const day = raw ? new Date(raw).toDateString() : "";
+    const key = `${day}-${entry.seriesId}-${entry.seasonNumber}`;
+    const group = groups.get(key);
+    if (group) group.episodes.push(entry.episodeNumber);
+    else groups.set(key, { entry, episodes: [entry.episodeNumber] });
+  }
+  return [...groups].map(([key, { entry, episodes }]) => ({
+    key,
+    entry,
+    label: groupLabel(entry.seasonNumber, episodes),
+  }));
 }
 
 /**

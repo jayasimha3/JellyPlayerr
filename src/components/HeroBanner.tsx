@@ -94,8 +94,17 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
   return (
     // overflow-clip, not -hidden, and the hero-backdrop/hero-content
     // classes: the same scroll-driven drift/dim/fade as the detail pages'
-    // heroes (see App.css).
-    <div className="relative h-[32rem] overflow-clip">
+    // heroes (see App.css). The animated backdrop is its own GPU layer, and
+    // the rounded corner clip anti-aliases it slightly differently from
+    // plain-painted siblings, which left a light arc of undimmed image in
+    // the top-left corner, where the left-edge gradient is darkest. Two
+    // mitigations: rounded-t-[11px] (AppShell card's inner radius, rounded-xl
+    // minus its 1px border) gives the hero its own matching clip, and the
+    // left-edge gradient lives inside .hero-backdrop so it's clipped with
+    // the image. The scroll dim looks the same either way (fading image +
+    // gradient together over bg composites identically), and a horizontal
+    // gradient is unaffected by the backdrop's vertical drift.
+    <div className="relative h-[32rem] overflow-clip rounded-t-[11px]">
       <div className="hero-backdrop absolute inset-0">
         {backdropUrl ? (
           // object-top keeps the crop anchored to the top of the source image
@@ -107,9 +116,9 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
         ) : (
           <div className="absolute inset-0 bg-surface-raised" />
         )}
+        <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/35 to-transparent" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/35 to-bg/15" />
-      <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/35 to-transparent" />
 
       <div className="hero-content absolute bottom-11 left-14 flex max-w-xl flex-col gap-3.5">
         <div className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent">

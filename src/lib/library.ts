@@ -54,7 +54,8 @@ export async function getLatestMedia(
     userId,
     parentId,
     limit,
-    fields: DEFAULT_FIELDS,
+    // DateCreated lets Home merge several libraries' feeds newest-first.
+    fields: [...DEFAULT_FIELDS, ItemFields.DateCreated],
     enableImages: true,
   });
   return res.data ?? [];

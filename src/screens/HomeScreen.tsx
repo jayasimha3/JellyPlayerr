@@ -27,7 +27,16 @@ const SOCKET_REFRESH_DEBOUNCE_MS = 1500;
 interface LibraryLatest {
   id: string;
   name: string;
+  collectionType: string;
   items: BaseItemDto[];
+}
+
+/** Merges libraries' feeds into one newest-first list (ISO DateCreated strings sort lexically). */
+function mergeLatest(libs: LibraryLatest[], limit = 24): BaseItemDto[] {
+  return libs
+    .flatMap((l) => l.items)
+    .sort((a, b) => (b.DateCreated ?? "").localeCompare(a.DateCreated ?? ""))
+    .slice(0, limit);
 }
 
 interface Shelves {
@@ -46,7 +55,12 @@ async function getLibraryLatest(api: Api, userId: string): Promise<LibraryLatest
     (v) => v.Id && v.CollectionType && LATEST_COLLECTION_TYPES.has(v.CollectionType),
   );
   const libraries = await Promise.all(
-    views.map(async (v) => ({ id: v.Id!, name: v.Name ?? "Library", items: await getLatestMedia(api, userId, v.Id!) })),
+    views.map(async (v) => ({
+      id: v.Id!,
+      name: v.Name ?? "Library",
+      collectionType: v.CollectionType!,
+      items: await getLatestMedia(api, userId, v.Id!),
+    })),
   );
   return libraries.filter((l) => l.items.length > 0);
 }
@@ -138,7 +152,12 @@ export default function HomeScreen() {
   if (error) return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
 
   const activeLibrary = shelves?.libraries.find((l) => l.id === libraryTab) ?? shelves?.libraries[0];
-  const trendingItems = trending?.filter((t) => trendingTab === "all" || t.mediaType === trendingTab) ?? [];
+  const recentLayout = homeSettings.home_recent_layout ?? "tabs";
+  const libs = shelves?.libraries ?? [];
+  const movieLibs = libs.filter((l) => l.collectionType === CollectionType.Movies);
+  const showLibs = libs.filter((l) => l.collectionType === CollectionType.Tvshows);
+  const combinedItems = recentLayout === "combined" ? mergeLatest(libs, 30) : [];
+  const trendingItems =trending?.filter((t) => trendingTab === "all" || t.mediaType === trendingTab) ?? [];
   const showWatchlist =
     homeSettings.watchlist_enabled &&
     homeSettings.home_show_watchlist &&
@@ -189,7 +208,38 @@ export default function HomeScreen() {
                   </div>
                 </div>
               )}
-            {activeLibrary && (
+            {recentLayout === "combined" && combinedItems.length > 0 && (
+              <ShelfRow title="Recently Added" api={session.api} items={combinedItems} />
+            )}
+            {recentLayout === "split" && (movieLibs.length > 0 || showLibs.length > 0) && (
+              <div className="flex flex-col gap-10 lg:flex-row lg:items-start">
+                {[
+                  { title: "Recently Added Movies", libs: movieLibs },
+                  { title: "Recently Added Shows", libs: showLibs },
+                ]
+                  .filter((g) => g.libs.length > 0)
+                  .map((g) => (
+                    <div key={g.title} className="min-w-0 flex-1">
+                      <ShelfRow
+                        title={g.title}
+                        api={session.api}
+                        items={mergeLatest(g.libs)}
+                        trailing={
+                          g.libs.length === 1 && (
+                            <Link
+                              to={`/library/${g.libs[0].id}`}
+                              className="text-[13px] text-text-muted no-underline hover:text-text hover:underline"
+                            >
+                              See all
+                            </Link>
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+              </div>
+            )}
+            {recentLayout === "tabs" && activeLibrary && (
               <ShelfRow
                 title="Recently Added"
                 api={session.api}

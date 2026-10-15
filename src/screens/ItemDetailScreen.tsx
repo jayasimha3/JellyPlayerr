@@ -467,16 +467,17 @@ function DetailHero({
   favoriteButtonEnabled: boolean;
 }) {
   return (
-    <div className="relative h-[32rem] flex-shrink-0 overflow-clip">
+    <div className="relative h-[32rem] flex-shrink-0 overflow-clip rounded-t-[11px]">
       <div className="hero-backdrop absolute inset-0">
         {vm.backdropUrl ? (
           <FadeImage src={vm.backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
         ) : (
           <div className="absolute inset-0 bg-surface-raised" />
         )}
+        {/* Inside the backdrop so it shares the image's clip (see HeroBanner). */}
+        <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/15" />
-      <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
 
       <div className="hero-content absolute bottom-14 left-14 flex max-w-2xl flex-col gap-4">
         {vm.breadcrumb ? (

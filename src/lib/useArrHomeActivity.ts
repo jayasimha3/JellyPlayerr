@@ -18,7 +18,7 @@ import {
   type RadarrCalendarEntry,
   type RadarrQueueItem,
 } from "./radarr";
-import { getCalendarWeekRange } from "./sonarrLibrary";
+import { collapseCalendarEntries, collapseHistoryRecords, getCalendarWeekRange } from "./sonarrLibrary";
 
 export type ComingUpEntry =
   | { source: "sonarr"; id: number; date: Date; title: string; subtitle: string; seriesId: number }
@@ -138,15 +138,16 @@ export function useArrHomeActivity(): ArrHomeActivity {
         if (cancelled) return;
 
         const comingUpEntries: ComingUpEntry[] = [];
-        for (const entry of sonarrCalendar) {
-          const raw = entry.airDateUtc ?? entry.airDate;
-          if (!raw) continue;
+        const datedSonarr = sonarrCalendar
+          .filter((e) => e.airDateUtc ?? e.airDate)
+          .sort((a, b) => (a.airDateUtc ?? a.airDate ?? "").localeCompare(b.airDateUtc ?? b.airDate ?? ""));
+        for (const { entry, label } of collapseCalendarEntries(datedSonarr)) {
           comingUpEntries.push({
             source: "sonarr",
             id: entry.id,
-            date: new Date(raw),
+            date: new Date((entry.airDateUtc ?? entry.airDate)!),
             title: entry.series?.title ?? "Unknown series",
-            subtitle: `S${entry.seasonNumber}E${entry.episodeNumber}`,
+            subtitle: label,
             seriesId: entry.seriesId,
           });
         }
@@ -165,13 +166,15 @@ export function useArrHomeActivity(): ArrHomeActivity {
         setDays(groupIntoDays(comingUpEntries));
 
         const recentEntries: RecentEntry[] = [
-          ...sonarrHistory.records.filter(sonarrIsImported).map(
-            (r): RecentEntry => ({
+          ...collapseHistoryRecords(
+            [...sonarrHistory.records.filter(sonarrIsImported)].sort((a, b) => b.date.localeCompare(a.date)),
+          ).map(
+            ({ record: r, label }): RecentEntry => ({
               source: "sonarr",
               id: r.id,
               date: r.date,
               title: r.series?.title ?? "Unknown series",
-              subtitle: r.episode ? `S${r.episode.seasonNumber}E${r.episode.episodeNumber}` : "",
+              subtitle: label,
               seriesId: r.seriesId ?? 0,
             }),
           ),

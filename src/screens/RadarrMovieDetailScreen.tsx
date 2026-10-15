@@ -37,10 +37,10 @@ function IconButton({
       disabled={disabled}
       title={title}
       aria-label={title}
-      className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`flex h-[3.125rem] w-[3.125rem] flex-shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         variant === "danger"
           ? "border-danger/40 text-danger hover:bg-danger/10"
-          : "border-white/15 text-text-muted hover:border-white/30 hover:bg-white/10 hover:text-text"
+          : "border-white/15 bg-white/[0.04] text-text hover:border-white/30 hover:bg-white/10"
       }`}
     >
       {children}
@@ -66,15 +66,15 @@ function MonitorToggle({
       disabled={busy}
       title={monitored ? "Monitored" : "Not monitored"}
       aria-pressed={monitored}
-      className={`flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border font-medium text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-        iconOnly ? "w-9 justify-center" : "px-3.5"
+      className={`flex h-[3.125rem] flex-shrink-0 items-center gap-1.5 rounded-full border font-medium text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        iconOnly ? "w-[3.125rem] justify-center" : "px-5"
       } ${
         monitored
           ? "border-accent/50 bg-accent/15 text-accent"
-          : "border-white/15 bg-white/[0.04] text-text-muted hover:border-white/30 hover:text-text"
+          : "border-white/15 bg-white/[0.04] text-text hover:border-white/30 hover:bg-white/10"
       }`}
     >
-      <svg width="13" height="13" viewBox="0 0 24 24" fill={monitored ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill={monitored ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
         <path d="M12 17.3 6.2 20.5l1.1-6.6L2.5 9.2l6.7-1L12 2l2.8 6.2 6.7 1-4.8 4.7 1.1 6.6z" />
       </svg>
       {!iconOnly && (monitored ? "Monitored" : "Unmonitored")}
@@ -193,23 +193,24 @@ export default function RadarrMovieDetailScreen() {
 
   return (
     <PageReveal ready heroImage={fanartUrl}>
-      <div className="relative h-[32rem] flex-shrink-0 overflow-clip">
+      <div className="relative h-[32rem] flex-shrink-0 overflow-clip rounded-t-[11px]">
         <div className="hero-backdrop absolute inset-0">
           {fanartUrl ? (
             <FadeImage src={fanartUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
           ) : (
             <div className="absolute inset-0 bg-surface-raised" />
           )}
+          {/* Inside the backdrop so it shares the image's clip (see HeroBanner). */}
+          <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
         </div>
         <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/15" />
-        <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
 
-        <div className="hero-content absolute bottom-14 left-14 flex max-w-2xl flex-col gap-3">
+        <div className="hero-content absolute bottom-14 left-14 flex max-w-2xl flex-col gap-4">
           <span className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">
             {movie.year ?? ""} · {movie.status}
             {runtime ? ` · ${runtime}` : ""}
           </span>
-          <h1 className="font-serif text-[2.25rem] font-semibold leading-[1.05] tracking-tight text-text">
+          <h1 className="font-serif text-[2.75rem] font-semibold leading-[1.05] tracking-tight text-text">
             {movie.title}
           </h1>
           {movie.path && (
@@ -226,8 +227,8 @@ export default function RadarrMovieDetailScreen() {
               ) : null}
             </p>
           )}
-          <p className="line-clamp-2 max-w-xl text-sm text-text-muted">{movie.overview}</p>
-          <div className="mt-2 flex items-center gap-2.5">
+          <p className="max-w-lg text-[15px] leading-relaxed text-text-muted/90 line-clamp-2">{movie.overview}</p>
+          <div className="mt-1.5 flex items-center gap-3.5">
             <IconButton
               title={
                 searchState === "searching" ? "Searching…" : searchState === "done" ? "Search started" : "Search"
@@ -254,7 +255,7 @@ export default function RadarrMovieDetailScreen() {
               onClick={() => setInteractiveSearchOpen(true)}
               title="Interactive search"
               aria-label="Interactive search"
-              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-white/15 text-text-muted transition-colors hover:border-white/30 hover:bg-white/10 hover:text-text"
+              className="flex h-[3.125rem] w-[3.125rem] flex-shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-text transition-colors hover:border-white/30 hover:bg-white/10"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M11 11h.01M8 11a3 3 0 1 1 6 0c0 1.5-1.5 2-1.5 3.5" />

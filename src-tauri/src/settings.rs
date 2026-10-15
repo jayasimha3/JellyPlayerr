@@ -65,6 +65,15 @@ pub struct Settings {
     /// most users' purposes.
     #[serde(default)]
     pub favorite_button_enabled: bool,
+    /// How Home's Recently Added section is laid out: "tabs" (one tab per
+    /// library), "combined" (movies and shows in one row) or "split" (movies
+    /// and shows as two half-width rows). Not enforced here.
+    #[serde(default = "default_recent_layout")]
+    pub home_recent_layout: String,
+}
+
+fn default_recent_layout() -> String {
+    "tabs".to_string()
 }
 
 fn default_true() -> bool {
@@ -98,6 +107,7 @@ impl Default for Settings {
             home_show_trending: default_true(),
             watchlist_enabled: default_true(),
             favorite_button_enabled: false,
+            home_recent_layout: default_recent_layout(),
         }
     }
 }

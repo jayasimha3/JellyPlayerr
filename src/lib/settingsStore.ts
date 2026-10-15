@@ -61,7 +61,11 @@ export interface AppSettings {
   watchlist_enabled: boolean;
   /** Show the "Add to favorites" heart button on item detail pages. Off by default. */
   favorite_button_enabled: boolean;
+  /** Home's Recently Added layout: a tab per library, one combined row, or movies/shows as two half-width rows. */
+  home_recent_layout: RecentLayout;
 }
+
+export type RecentLayout = "tabs" | "combined" | "split";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   preferred_audio_language: null,
@@ -76,6 +80,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   home_show_trending: true,
   watchlist_enabled: true,
   favorite_button_enabled: false,
+  home_recent_layout: "tabs",
 };
 
 /** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */

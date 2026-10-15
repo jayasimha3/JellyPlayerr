@@ -230,6 +230,31 @@ export default function ClientSettingsSection() {
             Show Trending
           </label>
         </div>
+
+        <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-5">
+          <p className="text-sm font-medium text-text">Recently Added layout</p>
+          {(
+            [
+              ["combined", "Show combined", "Movies and shows in one row."],
+              ["tabs", "Split by tabs", "One tab per library."],
+              ["split", "Split in half", "Movies and shows side by side, each taking half the width."],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label key={value} className="flex items-start gap-2 text-sm text-text">
+              <input
+                type="radio"
+                name="home_recent_layout"
+                className="mt-1"
+                checked={settings.home_recent_layout === value}
+                onChange={() => persist({ ...settings, home_recent_layout: value })}
+              />
+              <span>
+                {label}
+                <span className="block text-xs text-text-faint">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
       </section>
 
       <section className="flex flex-col gap-4">

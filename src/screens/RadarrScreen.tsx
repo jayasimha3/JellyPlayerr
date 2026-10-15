@@ -41,7 +41,7 @@ export default function RadarrScreen() {
   const [history, setHistory] = useState<RadarrHistoryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterId>("all");
-  const [sort, setSort] = useState<SortId>("title");
+  const [sort, setSort] = useState<SortId>("added");
   const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
@@ -188,7 +188,7 @@ export default function RadarrScreen() {
       )}
 
       {visibleMovies && visibleMovies.length > 0 && (
-        <div className="flex flex-wrap gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,9rem)] justify-between gap-x-5 gap-y-8 sm:grid-cols-[repeat(auto-fill,10rem)]">
           {visibleMovies.map((m) => (
             <div key={m.id} className="arr-grid-cell">
               <RadarrMovieCard movie={m} downloading={downloadingMovieIds.has(m.id)} />

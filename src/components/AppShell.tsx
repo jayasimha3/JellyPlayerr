@@ -332,7 +332,7 @@ export default function AppShell() {
           bg-surface on the right and bottom, and the card below rounds and
           borders all four sides, so the page reads as one inset card. */}
       <div className="flex min-w-0 flex-1 pr-2 pb-2">
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-bg">
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-bg">
         <div className="absolute left-8 top-5 z-10 flex w-full max-w-[420px] items-center gap-2.5">
           {showBackButton && (
             <button

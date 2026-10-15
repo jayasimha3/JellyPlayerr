@@ -99,7 +99,11 @@ export default function LibraryScreen() {
       ) : (
         // Previous page/sort stays in place, dimmed, while the next one
         // loads — instead of collapsing to a "Loading…" line and back.
-        <div className={`flex flex-wrap gap-4 transition-opacity duration-200 ${loading ? "opacity-50" : ""}`}>
+        <div
+          className={`grid grid-cols-[repeat(auto-fill,9rem)] justify-between gap-x-5 gap-y-8 transition-opacity duration-200 sm:grid-cols-[repeat(auto-fill,10rem)] ${
+            loading ? "opacity-50" : ""
+          }`}
+        >
           {items.map((item) => (
             <MediaCard key={item.Id} api={session.api} item={item} />
           ))}
