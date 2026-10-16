@@ -155,7 +155,9 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
               // rather than always landing on the item's own detail page.
               navigate(`/play/${item.Id}?returnTo=${encodeURIComponent(location.pathname + location.search)}`)
             }
-            className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition-opacity hover:opacity-90"
+            // Hover swaps the cream fill for the accent, matching the
+            // progress bar beside it; nothing moves until press.
+            className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
               <path d="M3 2.5v11l10-5.5-10-5.5z" />

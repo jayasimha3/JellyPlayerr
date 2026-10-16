@@ -19,7 +19,7 @@
     <!-- Static splash, painted before any CSS/JS/fonts load — the window
          itself starts hidden (see tauri.conf.json's visible: false) and is
          only shown once this has rendered, so there's no black native-window
-         flash on launch. main.tsx removes #splash after React's first paint. -->
+         flash on launch. lib/splash.ts removes #splash once the first screen is ready. -->
     <div id="splash">
       <svg id="splash-mark" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
         <defs>

@@ -37,6 +37,7 @@ export default function PageReveal({
   ready,
   busy = false,
   heroImage,
+  onShown,
   className = "",
   children,
 }: {
@@ -44,6 +45,8 @@ export default function PageReveal({
   /** Already-revealed content is reloading in place (e.g. a re-sort) — keeps it shown but runs the loading bar. */
   busy?: boolean;
   heroImage?: string;
+  /** Fires once the content (and its hero image) is actually revealed. */
+  onShown?: () => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -65,6 +68,10 @@ export default function PageReveal({
 
   const shown = ready && (!heroImage || settledImage === heroImage);
   usePageLoading(!shown || busy);
+
+  useEffect(() => {
+    if (shown) onShown?.();
+  }, [shown, onShown]);
 
   if (!shown) return null;
   return <div className={`page-reveal ${className}`}>{children}</div>;

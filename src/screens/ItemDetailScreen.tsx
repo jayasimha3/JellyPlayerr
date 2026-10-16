@@ -498,7 +498,7 @@ function DetailHero({
           {vm.action.kind === "play" && (
             <button
               onClick={vm.action.onPlay}
-              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition-opacity hover:opacity-90"
+              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
             >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                 <path d="M3 2.5v11l10-5.5-10-5.5z" />
@@ -509,7 +509,7 @@ function DetailHero({
           {vm.action.kind === "request" && (
             <button
               onClick={vm.action.onRequest}
-              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition-opacity hover:opacity-90"
+              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 5v14M5 12h14" />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -19,6 +19,7 @@ import { useSeerrTrending } from "../lib/useSeerrTrending";
 import { getLatestMedia, getNextUp, getResumeItems, getUserViews } from "../lib/library";
 import { useFullBleed } from "../lib/useFullBleed";
 import { getSettings, DEFAULT_SETTINGS, type AppSettings } from "../lib/settingsStore";
+import { hideSplash } from "../lib/splash";
 
 /** Collapses a burst of LibraryChanged/UserDataChanged messages (e.g. a season import, or scrubbing playback) into one refetch. */
 const SOCKET_REFRESH_DEBOUNCE_MS = 1500;
@@ -87,9 +88,12 @@ export default function HomeScreen() {
   const [libraryTab, setLibraryTab] = useState<string | null>(null);
   const [trendingTab, setTrendingTab] = useState<TrendingFilter>("all");
   const arrActivity = useArrHomeActivity();
-  const trending = useSeerrTrending();
-  const { watchlist, refresh: refreshWatchlist } = useWatchlist();
+  const { items: trending, settled: trendingSettled } = useSeerrTrending();
+  const { watchlist, error: watchlistError, refresh: refreshWatchlist } = useWatchlist();
   const [homeSettings, setHomeSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const onShown = useCallback(() => setRevealed(true), []);
   useFullBleed(true);
 
   // Re-read on every mount (not just app startup) so toggling a row in
@@ -97,7 +101,8 @@ export default function HomeScreen() {
   useEffect(() => {
     getSettings()
       .then(setHomeSettings)
-      .catch(() => setHomeSettings(DEFAULT_SETTINGS));
+      .catch(() => setHomeSettings(DEFAULT_SETTINGS))
+      .finally(() => setSettingsLoaded(true));
   }, []);
 
   // Home is where the player usually returns to — re-check so anything just started drops off.
@@ -147,6 +152,18 @@ export default function HomeScreen() {
     };
   }, [session]);
 
+  // The launch splash stays up until every section has its first data, not
+  // just the main shelves — see lib/splash.ts. Later visits to Home are
+  // unaffected (hideSplash is a no-op once released).
+  const arrSettled = !homeSettings.home_show_arr_activity || arrActivity.days !== null || arrActivity.error !== null;
+  const trendingDone = !homeSettings.home_show_trending || trendingSettled;
+  const watchlistSettled =
+    !homeSettings.watchlist_enabled || !homeSettings.home_show_watchlist || watchlist !== null || watchlistError !== null;
+  const homeLoaded = revealed && settingsLoaded && arrSettled && trendingDone && watchlistSettled;
+  useEffect(() => {
+    if (homeLoaded || error) hideSplash();
+  }, [homeLoaded, error]);
+
   if (!session) return null;
 
   if (error) return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
@@ -167,6 +184,7 @@ export default function HomeScreen() {
   return (
     <PageReveal
       ready={shelves !== null}
+      onShown={onShown}
       heroImage={shelves ? getHeroBackdropUrl(session.api, shelves.resume, shelves.nextUp, shelves.latest) : undefined}
     >
       {shelves && (

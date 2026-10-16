@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
+import { Navigate, Route, HashRouter, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import { WatchlistProvider } from "./lib/WatchlistContext";
 import { getSettings, applyAccentColor } from "./lib/settingsStore";
+import { hideSplash } from "./lib/splash";
 import TitleBar from "./components/TitleBar";
 import AppShell from "./components/AppShell";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -42,6 +43,19 @@ function RequireSession() {
   if (restoring) return <div className="screen">Loading…</div>;
   if (!session) return <Navigate to="/servers" replace />;
   return <AppShell />;
+}
+
+/**
+ * Releases the launch splash as soon as the app lands anywhere but Home
+ * (e.g. a failed session restore redirecting to /servers). Home releases
+ * it itself once all its sections have loaded.
+ */
+function SplashRelease() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname !== "/") hideSplash();
+  }, [pathname]);
+  return null;
 }
 
 function AppRoutes() {
@@ -124,6 +138,7 @@ function App() {
     <AuthProvider>
       <WatchlistProvider>
         <HashRouter>
+          <SplashRelease />
           <TitleBar />
           {/* Pushes every screen down below the fixed titlebar. PlayerScreen
               positions its own fixed stage instead (below the titlebar while
