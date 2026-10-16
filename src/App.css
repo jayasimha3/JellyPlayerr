@@ -348,14 +348,14 @@ body.player-active {
     box-shadow 220ms ease-out;
 }
 
-.media-card:hover .media-card-art {
+.media-card-art:hover {
   scale: 1.04;
   box-shadow:
     0 0 0 1px var(--color-accent),
     0 18px 32px -12px rgb(0 0 0 / 0.65);
 }
 
-.media-card:active .media-card-art:not(:has(.media-card-play:active)) {
+.media-card-art:active:not(:has(.media-card-play:active)) {
   scale: 0.97;
   transition-duration: 90ms;
 }
@@ -365,7 +365,7 @@ body.player-active {
   transition: opacity 180ms ease-out;
 }
 
-.media-card:hover .media-card-overlay {
+.media-card-art:hover .media-card-overlay {
   opacity: 1;
 }
 
@@ -374,7 +374,7 @@ body.player-active {
   transition: scale 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.media-card:hover .media-card-play {
+.media-card-art:hover .media-card-play {
   scale: 1;
 }
 

@@ -259,7 +259,7 @@ export default function ClientSettingsSection() {
 
       <section className="flex flex-col gap-4">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Favorites</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Title pages</h2>
         </div>
 
         <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-5">
@@ -274,6 +274,14 @@ export default function ClientSettingsSection() {
           <p className="text-xs text-text-faint">
             Off by default — the watchlist covers most of the same purpose for most people.
           </p>
+          <label className="mt-2 flex items-center gap-2 text-sm text-text">
+            <input
+              type="checkbox"
+              checked={settings.detail_poster_enabled}
+              onChange={(e) => persist({ ...settings, detail_poster_enabled: e.currentTarget.checked })}
+            />
+            Show the poster beside the title on movie and series pages
+          </label>
         </div>
       </section>
 

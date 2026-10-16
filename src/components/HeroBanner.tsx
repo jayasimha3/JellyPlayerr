@@ -88,6 +88,7 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
 
   const runtimeTicks = item.RunTimeTicks;
   const positionTicks = item.UserData?.PlaybackPositionTicks;
+  const totalRuntime = formatRuntime(runtimeTicks);
   const remainingLabel =
     resumable && runtimeTicks ? formatRuntime(runtimeTicks - (positionTicks ?? 0)) : undefined;
 
@@ -129,6 +130,12 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
               <span className="font-medium text-text-muted">{tag}</span>
             </>
           )}
+          {totalRuntime && (
+            <>
+              <span className="text-text-faint">·</span>
+              <span className="font-medium text-text-muted">{totalRuntime}</span>
+            </>
+          )}
         </div>
         {detailId ? (
           <Link
@@ -143,7 +150,12 @@ export default function HeroBanner({ api, resume, nextUp, latest }: HeroBannerPr
           </h1>
         )}
         {episodeTitle && (
-          <p className="-mt-2 font-serif text-xl font-medium leading-snug text-text/85 line-clamp-1">{episodeTitle}</p>
+          <Link
+            to={`/item/${item.Id}`}
+            className="-mt-2 font-serif text-xl font-medium leading-snug text-text/85 no-underline line-clamp-1 hover:underline"
+          >
+            {episodeTitle}
+          </Link>
         )}
         {overview && (
           <p className="max-w-lg text-[15px] leading-relaxed text-text-muted/90 line-clamp-2">{overview}</p>

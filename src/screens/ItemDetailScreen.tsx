@@ -20,7 +20,7 @@ import { useWatchlist } from "../lib/WatchlistContext";
 import { entryKey, watchlistKindOf, type WatchlistEntry, type WatchlistKind } from "../lib/watchlist";
 import { getSettings, DEFAULT_SETTINGS } from "../lib/settingsStore";
 import { formatEndTime, formatRuntime, joinMeta } from "../lib/format";
-import { getBackdropUrl as getJellyfinBackdropUrl, heroImageWidth } from "../lib/images";
+import { getBackdropUrl as getJellyfinBackdropUrl, getImageUrl, heroImageWidth } from "../lib/images";
 import { getChildItems, getItemDetail, markFavorite, markPlayed, markUnplayed } from "../lib/library";
 import { getMediaInfoSummary } from "../lib/mediaInfo";
 import { findSonarrEpisode, providerId, useRadarrMatch, useSonarrMatch } from "../lib/useArrItemMatch";
@@ -29,6 +29,7 @@ import { searchMovie } from "../lib/radarr";
 import {
   getBackdropUrl as getSeerrBackdropUrl,
   getMovieDetails,
+  getPosterUrl,
   getProfileUrl,
   getRatings,
   getStillUrl,
@@ -68,6 +69,14 @@ import rtRottenIcon from "../assets/ratings/rt_rotten.svg";
 import rtAudFreshIcon from "../assets/ratings/rt_aud_fresh.svg";
 import rtAudRottenIcon from "../assets/ratings/rt_aud_rotten.svg";
 import imdbIcon from "../assets/ratings/imdb.svg";
+
+/** CSS width of the hero poster (w-[12.5rem] in DetailHero). */
+const HERO_POSTER_WIDTH = 200;
+
+/** Physical-pixel width to request the hero poster at, so it stays sharp on a HiDPI display. */
+function heroPosterImageWidth(): number {
+  return Math.round(HERO_POSTER_WIDTH * (window.devicePixelRatio || 1));
+}
 
 /** How long after a click a toggle's state flip still counts as that click's result (the flip waits on a server round trip). */
 const TOGGLE_CONFIRM_WINDOW_MS = 5000;
@@ -243,6 +252,8 @@ interface DetailViewModel {
   overview?: string;
   genres: string[];
   backdropUrl?: string;
+  /** Portrait poster shown beside the title — movies and series only (season and episode pages leave it unset). */
+  posterUrl?: string;
   facts: Array<[string, string]>;
   action: DetailAction;
   arrLink?: DetailArrLink;
@@ -443,6 +454,7 @@ function fromSeerrDetail(
     overview: detail.overview,
     genres: detail.genres?.map((g) => g.name) ?? [],
     backdropUrl: getSeerrBackdropUrl(detail.backdropPath),
+    posterUrl: getPosterUrl(detail.posterPath, heroPosterImageWidth()),
     facts,
     action,
     showUserDataActions: false,
@@ -459,12 +471,14 @@ function DetailHero({
   onTogglePlayed,
   onToggleFavorite,
   favoriteButtonEnabled,
+  posterEnabled,
 }: {
   vm: DetailViewModel;
   busy: boolean;
   onTogglePlayed: () => void;
   onToggleFavorite: () => void;
   favoriteButtonEnabled: boolean;
+  posterEnabled: boolean;
 }) {
   return (
     <div className="relative h-[32rem] flex-shrink-0 overflow-clip rounded-t-[11px]">
@@ -479,159 +493,166 @@ function DetailHero({
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/15" />
 
-      <div className="hero-content absolute bottom-14 left-14 flex max-w-2xl flex-col gap-4">
-        {vm.breadcrumb ? (
-          vm.breadcrumb
-        ) : vm.eyebrow ? (
-          <span className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">{vm.eyebrow}</span>
-        ) : null}
-
-        <h1 className="font-serif text-[2.75rem] font-semibold leading-[1.05] tracking-tight text-text">{vm.title}</h1>
-
-        {vm.metaLine && <p className="text-[15px] text-text-muted">{vm.metaLine}</p>}
-
-        {vm.overview && (
-          <p className="max-w-lg text-[15px] leading-relaxed text-text-muted/90 line-clamp-2">{vm.overview}</p>
+      <div className="hero-content absolute bottom-14 left-14 right-14 flex items-end gap-9">
+        {posterEnabled && vm.posterUrl && (
+          <div className="relative aspect-[2/3] w-[12.5rem] flex-shrink-0 overflow-hidden rounded-[10px] bg-surface-raised shadow-[0_0_0_1px_rgba(255,255,255,0.1),0_24px_48px_-12px_rgba(0,0,0,0.7)]">
+            <FadeImage src={vm.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
         )}
+        <div className="flex min-w-0 max-w-2xl flex-col gap-4">
+          {vm.breadcrumb ? (
+            vm.breadcrumb
+          ) : vm.eyebrow ? (
+            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">{vm.eyebrow}</span>
+          ) : null}
 
-        <div className="mt-1.5 flex items-center gap-3.5">
-          {vm.action.kind === "play" && (
-            <button
-              onClick={vm.action.onPlay}
-              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                <path d="M3 2.5v11l10-5.5-10-5.5z" />
-              </svg>
-              {vm.action.resumable ? `Resume${vm.action.remainingLabel ? ` — ${vm.action.remainingLabel} left` : ""}` : "Play"}
-            </button>
-          )}
-          {vm.action.kind === "request" && (
-            <button
-              onClick={vm.action.onRequest}
-              className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Request
-            </button>
-          )}
-          {vm.action.kind === "status" && (
-            <span className="flex items-center gap-2.5 rounded-full bg-white/10 px-6 py-3 text-sm font-semibold text-text">
-              {vm.action.label}
-            </span>
+          <h1 className="font-serif text-[2.75rem] font-semibold leading-[1.05] tracking-tight text-text">{vm.title}</h1>
+
+          {vm.metaLine && <p className="text-[15px] text-text-muted">{vm.metaLine}</p>}
+
+          {vm.overview && (
+            <p className="max-w-lg text-[15px] leading-relaxed text-text-muted/90 line-clamp-2">{vm.overview}</p>
           )}
 
-          {vm.arrLink && vm.arrLink.kind === "episode" && (
-            <IconButton onClick={vm.arrLink.onInteractiveSearch} title="Interactive search (Sonarr)">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.3-4.3" />
-              </svg>
-            </IconButton>
-          )}
-
-          {vm.arrLink && vm.arrLink.kind !== "episode" && (
-            <>
-              <Link
-                to={vm.arrLink.to}
-                title={`Open in ${vm.arrLink.kind === "sonarr" ? "Sonarr" : "Radarr"}`}
-                className="flex h-[3.125rem] w-[3.125rem] flex-shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-text transition-colors hover:border-white/30 hover:bg-white/10"
+          <div className="mt-1.5 flex items-center gap-3.5">
+            {vm.action.kind === "play" && (
+              <button
+                onClick={vm.action.onPlay}
+                className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
               >
-                {vm.arrLink.kind === "sonarr" ? <SonarrIcon size={18} /> : <RadarrIcon size={18} />}
-              </Link>
-              <IconButton
-                onClick={vm.arrLink.onAutoSearch}
-                disabled={vm.arrLink.searching}
-                title={vm.arrLink.searching ? "Searching…" : "Automatic search"}
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M3 2.5v11l10-5.5-10-5.5z" />
+                </svg>
+                {vm.action.resumable ? `Resume${vm.action.remainingLabel ? ` — ${vm.action.remainingLabel} left` : ""}` : "Play"}
+              </button>
+            )}
+            {vm.action.kind === "request" && (
+              <button
+                onClick={vm.action.onRequest}
+                className="flex items-center gap-2.5 rounded-full bg-text px-6 py-3 text-sm font-semibold text-bg transition duration-200 hover:bg-accent active:scale-[.97] active:bg-accent-hover motion-reduce:transition-none"
               >
-                {vm.arrLink.searching ? (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="animate-spin">
-                    <path d="M21 12a9 9 0 1 1-2.6-6.4" />
-                  </svg>
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="10" cy="10" r="6.5" />
-                    <path d="M20 20l-4.8-4.8" />
-                    <path d="M10 7v3l2 1.5" />
-                  </svg>
-                )}
-              </IconButton>
-              {vm.arrLink.onInteractiveSearch && (
-                <IconButton onClick={vm.arrLink.onInteractiveSearch} title="Interactive search">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="M21 21l-4.3-4.3" />
-                  </svg>
-                </IconButton>
-              )}
-            </>
-          )}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Request
+              </button>
+            )}
+            {vm.action.kind === "status" && (
+              <span className="flex items-center gap-2.5 rounded-full bg-white/10 px-6 py-3 text-sm font-semibold text-text">
+                {vm.action.label}
+              </span>
+            )}
 
-          {vm.watchlist && (
-            <IconButton
-              active={vm.watchlist.onList}
-              onClick={vm.watchlist.onToggle}
-              disabled={vm.watchlist.disabled}
-              title={vm.watchlist.onList ? "Remove from watchlist" : "Add to watchlist"}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                fillOpacity={vm.watchlist.onList ? 1 : 0}
-                stroke="currentColor"
-                strokeWidth="1.8"
-                className={TOGGLE_FILL_CLASS}
-              >
-                <path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1z" />
-              </svg>
-            </IconButton>
-          )}
-
-          {vm.showUserDataActions && (
-            <>
-              {favoriteButtonEnabled && (
-                <IconButton
-                  active={vm.isFavorite}
-                  onClick={onToggleFavorite}
-                  disabled={busy}
-                  title={vm.isFavorite ? "Remove from favorites" : "Add to favorites"}
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    fillOpacity={vm.isFavorite ? 1 : 0}
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    className={TOGGLE_FILL_CLASS}
-                  >
-                    <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z" />
-                  </svg>
-                </IconButton>
-              )}
-              <IconButton
-                active={vm.isPlayed}
-                onClick={onTogglePlayed}
-                disabled={busy}
-                title={vm.isPlayed ? "Mark unwatched" : "Mark watched"}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path data-draw pathLength={1} d="M20 6L9 17l-5-5" />
+            {vm.arrLink && vm.arrLink.kind === "episode" && (
+              <IconButton onClick={vm.arrLink.onInteractiveSearch} title="Interactive search (Sonarr)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.3-4.3" />
                 </svg>
               </IconButton>
-            </>
-          )}
+            )}
 
-          {typeof vm.progressPercent === "number" && (
-            <div className="ml-1.5 h-[3px] w-40 overflow-hidden rounded-full bg-white/15">
-              <div className="h-full bg-accent" style={{ width: `${vm.progressPercent}%` }} />
-            </div>
-          )}
+            {vm.arrLink && vm.arrLink.kind !== "episode" && (
+              <>
+                <Link
+                  to={vm.arrLink.to}
+                  title={`Open in ${vm.arrLink.kind === "sonarr" ? "Sonarr" : "Radarr"}`}
+                  className="flex h-[3.125rem] w-[3.125rem] flex-shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-text transition-colors hover:border-white/30 hover:bg-white/10"
+                >
+                  {vm.arrLink.kind === "sonarr" ? <SonarrIcon size={18} /> : <RadarrIcon size={18} />}
+                </Link>
+                <IconButton
+                  onClick={vm.arrLink.onAutoSearch}
+                  disabled={vm.arrLink.searching}
+                  title={vm.arrLink.searching ? "Searching…" : "Automatic search"}
+                >
+                  {vm.arrLink.searching ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="animate-spin">
+                      <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="10" cy="10" r="6.5" />
+                      <path d="M20 20l-4.8-4.8" />
+                      <path d="M10 7v3l2 1.5" />
+                    </svg>
+                  )}
+                </IconButton>
+                {vm.arrLink.onInteractiveSearch && (
+                  <IconButton onClick={vm.arrLink.onInteractiveSearch} title="Interactive search">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="M21 21l-4.3-4.3" />
+                    </svg>
+                  </IconButton>
+                )}
+              </>
+            )}
+
+            {vm.watchlist && (
+              <IconButton
+                active={vm.watchlist.onList}
+                onClick={vm.watchlist.onToggle}
+                disabled={vm.watchlist.disabled}
+                title={vm.watchlist.onList ? "Remove from watchlist" : "Add to watchlist"}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  fillOpacity={vm.watchlist.onList ? 1 : 0}
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  className={TOGGLE_FILL_CLASS}
+                >
+                  <path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1z" />
+                </svg>
+              </IconButton>
+            )}
+
+            {vm.showUserDataActions && (
+              <>
+                {favoriteButtonEnabled && (
+                  <IconButton
+                    active={vm.isFavorite}
+                    onClick={onToggleFavorite}
+                    disabled={busy}
+                    title={vm.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                  >
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      fillOpacity={vm.isFavorite ? 1 : 0}
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      className={TOGGLE_FILL_CLASS}
+                    >
+                      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.6z" />
+                    </svg>
+                  </IconButton>
+                )}
+                <IconButton
+                  active={vm.isPlayed}
+                  onClick={onTogglePlayed}
+                  disabled={busy}
+                  title={vm.isPlayed ? "Mark unwatched" : "Mark watched"}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path data-draw pathLength={1} d="M20 6L9 17l-5-5" />
+                  </svg>
+                </IconButton>
+              </>
+            )}
+
+            {typeof vm.progressPercent === "number" && (
+              <div className="ml-1.5 h-[3px] w-40 overflow-hidden rounded-full bg-white/15">
+                <div className="h-full bg-accent" style={{ width: `${vm.progressPercent}%` }} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -865,15 +886,18 @@ export default function ItemDetailScreen() {
   const { refresh: refreshWatchlist } = watchlist;
   const [watchlistEnabled, setWatchlistEnabled] = useState(DEFAULT_SETTINGS.watchlist_enabled);
   const [favoriteButtonEnabled, setFavoriteButtonEnabled] = useState(DEFAULT_SETTINGS.favorite_button_enabled);
+  const [posterEnabled, setPosterEnabled] = useState(DEFAULT_SETTINGS.detail_poster_enabled);
   useEffect(() => {
     getSettings()
       .then((s) => {
         setWatchlistEnabled(s.watchlist_enabled);
         setFavoriteButtonEnabled(s.favorite_button_enabled);
+        setPosterEnabled(s.detail_poster_enabled);
       })
       .catch(() => {
         setWatchlistEnabled(DEFAULT_SETTINGS.watchlist_enabled);
         setFavoriteButtonEnabled(DEFAULT_SETTINGS.favorite_button_enabled);
+        setPosterEnabled(DEFAULT_SETTINGS.detail_poster_enabled);
       });
   }, []);
   // Re-checked per page, so returning here from the player reflects an
@@ -1207,6 +1231,7 @@ export default function ItemDetailScreen() {
             onTogglePlayed={() => {}}
             onToggleFavorite={() => {}}
             favoriteButtonEnabled={favoriteButtonEnabled}
+            posterEnabled={posterEnabled}
           />
 
           <div className="flex flex-col gap-12 px-14">
@@ -1329,6 +1354,8 @@ export default function ItemDetailScreen() {
     arrLink,
   });
   vm.backdropUrl = backdropUrl;
+  vm.posterUrl =
+    isEpisode || isSeason ? undefined : getImageUrl(session.api, item, { maxWidth: heroPosterImageWidth() });
   vm.ratings = ratings;
   const kind = watchlistKindOf(item);
   if (kind && item.Id) {
@@ -1349,6 +1376,7 @@ export default function ItemDetailScreen() {
         onTogglePlayed={togglePlayed}
         onToggleFavorite={toggleFavorite}
         favoriteButtonEnabled={favoriteButtonEnabled}
+        posterEnabled={posterEnabled}
       />
 
       <div className="flex flex-col gap-12 px-14">

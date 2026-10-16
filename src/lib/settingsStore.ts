@@ -61,6 +61,8 @@ export interface AppSettings {
   watchlist_enabled: boolean;
   /** Show the "Add to favorites" heart button on item detail pages. Off by default. */
   favorite_button_enabled: boolean;
+  /** Show the poster beside the title in the detail page hero (movie and series pages). */
+  detail_poster_enabled: boolean;
   /** Home's Recently Added layout: a tab per library, one combined row, or movies/shows as two half-width rows. */
   home_recent_layout: RecentLayout;
 }
@@ -80,6 +82,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   home_show_trending: true,
   watchlist_enabled: true,
   favorite_button_enabled: false,
+  detail_poster_enabled: true,
   home_recent_layout: "tabs",
 };
 

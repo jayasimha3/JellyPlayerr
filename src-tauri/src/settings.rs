@@ -65,6 +65,10 @@ pub struct Settings {
     /// most users' purposes.
     #[serde(default)]
     pub favorite_button_enabled: bool,
+    /// Show the title's poster beside its name in the detail page hero
+    /// (movie and series pages only). Not enforced here.
+    #[serde(default = "default_true")]
+    pub detail_poster_enabled: bool,
     /// How Home's Recently Added section is laid out: "tabs" (one tab per
     /// library), "combined" (movies and shows in one row) or "split" (movies
     /// and shows as two half-width rows). Not enforced here.
@@ -107,6 +111,7 @@ impl Default for Settings {
             home_show_trending: default_true(),
             watchlist_enabled: default_true(),
             favorite_button_enabled: false,
+            detail_poster_enabled: default_true(),
             home_recent_layout: default_recent_layout(),
         }
     }
