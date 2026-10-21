@@ -9,6 +9,8 @@ import {
   saveSettings,
   applyAccentColor,
   DEFAULT_SETTINGS,
+  HERO_HEIGHT_REM,
+  HERO_BACKDROP_MAX_REM,
   ACCENT_COLOR_PRESETS,
   LANGUAGE_OPTIONS,
   type AppSettings,
@@ -29,6 +31,8 @@ function isWatchlistLike(v: unknown): v is Watchlist {
 }
 
 type ActionState = "idle" | "working" | "done" | "error";
+
+type BackdropHeightKey = "home_hero_backdrop_height" | "detail_hero_backdrop_height";
 
 /**
  * Everything local to this install/device — not synced to the Jellyfin
@@ -76,6 +80,43 @@ export default function ClientSettingsSection() {
   function selectColor(hex: string) {
     applyAccentColor(hex);
     void persist({ ...settings, accent_color: hex });
+  }
+
+  // Sliders update locally while dragging and only save on release, so a
+  // drag doesn't write settings.json once per step.
+  function backdropSlider(key: BackdropHeightKey, id: string, label: string) {
+    const value = settings[key] ?? HERO_HEIGHT_REM;
+    const commit = () => void persist(settings);
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor={id} className="text-sm font-medium text-text-muted">
+            {label} ({value}rem)
+          </label>
+          {value !== HERO_HEIGHT_REM && (
+            <button
+              type="button"
+              onClick={() => persist({ ...settings, [key]: HERO_HEIGHT_REM })}
+              className="text-xs text-text-faint transition-colors hover:text-accent"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+        <input
+          id={id}
+          type="range"
+          min={HERO_HEIGHT_REM}
+          max={HERO_BACKDROP_MAX_REM}
+          step={0.5}
+          value={value}
+          onChange={(e) => setSettings({ ...settings, [key]: Number(e.currentTarget.value) })}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          className="mt-2 accent-accent"
+        />
+      </div>
+    );
   }
 
   function requestClear() {
@@ -282,6 +323,22 @@ export default function ClientSettingsSection() {
             />
             Show the poster beside the title on movie and series pages
           </label>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">Hero banners</h2>
+          <p className="mt-1.5 text-xs text-text-faint">
+            How tall the backdrop image behind the hero is. At {HERO_HEIGHT_REM}rem it ends with the
+            hero; taller shows more of the artwork, running on behind the content below and fading
+            out there.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
+          {backdropSlider("home_hero_backdrop_height", "home-hero-height", "Home")}
+          {backdropSlider("detail_hero_backdrop_height", "detail-hero-height", "Title pages")}
         </div>
       </section>
 

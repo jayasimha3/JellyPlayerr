@@ -472,6 +472,7 @@ function DetailHero({
   onToggleFavorite,
   favoriteButtonEnabled,
   posterEnabled,
+  backdropHeightRem,
 }: {
   vm: DetailViewModel;
   busy: boolean;
@@ -479,19 +480,31 @@ function DetailHero({
   onToggleFavorite: () => void;
   favoriteButtonEnabled: boolean;
   posterEnabled: boolean;
+  /** Backdrop image height in rem (the detail_hero_backdrop_height setting). */
+  backdropHeightRem: number;
 }) {
   return (
-    <div className="relative h-[32rem] flex-shrink-0 overflow-clip rounded-t-[11px]">
-      <div className="hero-backdrop absolute inset-0">
-        {vm.backdropUrl ? (
-          <FadeImage src={vm.backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
-        ) : (
-          <div className="absolute inset-0 bg-surface-raised" />
-        )}
-        {/* Inside the backdrop so it shares the image's clip (see HeroBanner). */}
-        <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
+    <div className="relative h-[32rem] flex-shrink-0">
+      {/* Can be taller than the hero itself (user setting, 32rem = flush
+          with it): the art then runs on behind the content below and fades
+          out there, so less of it is cropped away without pushing that
+          content down. Callers mark that content `relative` so it paints
+          above this layer. */}
+      <div
+        className="absolute inset-x-0 top-0 overflow-clip rounded-t-[11px]"
+        style={{ height: `${backdropHeightRem}rem` }}
+      >
+        <div className="hero-backdrop absolute inset-0">
+          {vm.backdropUrl ? (
+            <FadeImage src={vm.backdropUrl} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+          ) : (
+            <div className="absolute inset-0 bg-surface-raised" />
+          )}
+          {/* Inside the backdrop so it shares the image's clip (see HeroBanner). */}
+          <div className="absolute inset-0 bg-gradient-to-r from-bg/95 via-bg/30 to-transparent" />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/15" />
       </div>
-      <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/15" />
 
       <div className="hero-content absolute bottom-14 left-14 right-14 flex items-end gap-9">
         {posterEnabled && vm.posterUrl && (
@@ -887,17 +900,20 @@ export default function ItemDetailScreen() {
   const [watchlistEnabled, setWatchlistEnabled] = useState(DEFAULT_SETTINGS.watchlist_enabled);
   const [favoriteButtonEnabled, setFavoriteButtonEnabled] = useState(DEFAULT_SETTINGS.favorite_button_enabled);
   const [posterEnabled, setPosterEnabled] = useState(DEFAULT_SETTINGS.detail_poster_enabled);
+  const [heroBackdropHeight, setHeroBackdropHeight] = useState(DEFAULT_SETTINGS.detail_hero_backdrop_height);
   useEffect(() => {
     getSettings()
       .then((s) => {
         setWatchlistEnabled(s.watchlist_enabled);
         setFavoriteButtonEnabled(s.favorite_button_enabled);
         setPosterEnabled(s.detail_poster_enabled);
+        setHeroBackdropHeight(s.detail_hero_backdrop_height ?? DEFAULT_SETTINGS.detail_hero_backdrop_height);
       })
       .catch(() => {
         setWatchlistEnabled(DEFAULT_SETTINGS.watchlist_enabled);
         setFavoriteButtonEnabled(DEFAULT_SETTINGS.favorite_button_enabled);
         setPosterEnabled(DEFAULT_SETTINGS.detail_poster_enabled);
+        setHeroBackdropHeight(DEFAULT_SETTINGS.detail_hero_backdrop_height);
       });
   }, []);
   // Re-checked per page, so returning here from the player reflects an
@@ -1232,9 +1248,10 @@ export default function ItemDetailScreen() {
             onToggleFavorite={() => {}}
             favoriteButtonEnabled={favoriteButtonEnabled}
             posterEnabled={posterEnabled}
+            backdropHeightRem={heroBackdropHeight}
           />
 
-          <div className="flex flex-col gap-12 px-14">
+          <div className="relative flex flex-col gap-12 px-14">
             <SynopsisSection vm={vm} />
 
             {/* Episode list (TV only) — season tabs above a single episode list, same layout as the Jellyfin series page's Episodes section. */}
@@ -1377,9 +1394,10 @@ export default function ItemDetailScreen() {
         onToggleFavorite={toggleFavorite}
         favoriteButtonEnabled={favoriteButtonEnabled}
         posterEnabled={posterEnabled}
+        backdropHeightRem={heroBackdropHeight}
       />
 
-      <div className="flex flex-col gap-12 px-14">
+      <div className="relative flex flex-col gap-12 px-14">
         {/* Media Info (movies + episodes only — the file-backed, playable item types) */}
         {isPlayable && mediaInfo && (
           <MediaInfoSection info={mediaInfo} onEditSubtitles={() => setEditSubtitlesOpen(true)} />

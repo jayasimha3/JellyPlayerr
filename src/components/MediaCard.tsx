@@ -34,6 +34,8 @@ export default function MediaCard({ api, item, aspect = "portrait" }: MediaCardP
   const imageUrl = getImageUrl(api, item, { maxWidth: wide ? 440 : 300 });
   const played = item.UserData?.Played;
   const progress = item.UserData?.PlayedPercentage;
+  // Series/seasons/collections carry an unwatched-episode count, badged like Jellyfin web (99+ cap).
+  const unplayed = item.IsFolder ? item.UserData?.UnplayedItemCount ?? 0 : 0;
   const isEpisode = item.Type === BaseItemKind.Episode;
   const { seriesName, tag: episodeTag } = isEpisode ? episodeSubtitleParts(item) : {};
 
@@ -70,10 +72,19 @@ export default function MediaCard({ api, item, aspect = "portrait" }: MediaCardP
             </div>
           )}
         </button>
-        {played && (
+        {played ? (
           <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">
             ✓
           </span>
+        ) : (
+          unplayed > 0 && (
+            <span
+              className="pointer-events-none absolute right-1.5 top-1.5 min-w-[1.25rem] rounded-full bg-accent px-1.5 py-0.5 text-center text-[10px] font-semibold text-white"
+              title={`${unplayed} unwatched`}
+            >
+              {unplayed >= 100 ? "99+" : unplayed}
+            </span>
+          )
         )}
         {typeof progress === "number" && progress > 0 && progress < 100 && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/50">

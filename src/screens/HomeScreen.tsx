@@ -66,6 +66,9 @@ async function getLibraryLatest(api: Api, userId: string): Promise<LibraryLatest
   return libraries.filter((l) => l.items.length > 0);
 }
 
+/** Recently Added's merged-libraries tab key — can't collide with a library id (those are GUIDs). */
+const ALL_LIBRARIES_TAB = "all";
+
 type TrendingFilter = "all" | "movie" | "tv";
 
 const TRENDING_TABS: { key: TrendingFilter; label: string }[] = [
@@ -168,9 +171,14 @@ export default function HomeScreen() {
 
   if (error) return <p className="px-8 pt-20 text-sm text-danger">{error}</p>;
 
-  const activeLibrary = shelves?.libraries.find((l) => l.id === libraryTab) ?? shelves?.libraries[0];
   const recentLayout = homeSettings.home_recent_layout ?? "tabs";
   const libs = shelves?.libraries ?? [];
+  // The tabs layout leads with an "All" tab (the default, like Trending's)
+  // whenever there's more than one library to merge.
+  const showAllTab = libs.length > 1;
+  const activeLibrary =
+    libs.find((l) => l.id === libraryTab) ?? (showAllTab ? undefined : libs[0]);
+  const recentTabItems = activeLibrary ? activeLibrary.items : mergeLatest(libs, 30);
   const movieLibs = libs.filter((l) => l.collectionType === CollectionType.Movies);
   const showLibs = libs.filter((l) => l.collectionType === CollectionType.Tvshows);
   const combinedItems = recentLayout === "combined" ? mergeLatest(libs, 30) : [];
@@ -189,8 +197,14 @@ export default function HomeScreen() {
     >
       {shelves && (
         <div className="flex min-w-0 flex-col gap-10 pb-8">
-          <HeroBanner api={session.api} resume={shelves.resume} nextUp={shelves.nextUp} latest={shelves.latest} />
-          <div className="flex min-w-0 flex-col gap-10 px-8">
+          <HeroBanner
+            api={session.api}
+            resume={shelves.resume}
+            nextUp={shelves.nextUp}
+            latest={shelves.latest}
+            backdropHeightRem={homeSettings.home_hero_backdrop_height ?? DEFAULT_SETTINGS.home_hero_backdrop_height}
+          />
+          <div className="relative flex min-w-0 flex-col gap-10 px-8">
             {/* Next Up and the watchlist's top 3 share one row. The watchlist
                 is sized to exactly three 15rem cards plus their two 1rem gaps
                 (fixed, so switching to a tab with fewer entries doesn't make
@@ -257,29 +271,35 @@ export default function HomeScreen() {
                   ))}
               </div>
             )}
-            {recentLayout === "tabs" && activeLibrary && (
+            {recentLayout === "tabs" && libs.length > 0 && (
               <ShelfRow
                 title="Recently Added"
                 api={session.api}
-                items={activeLibrary.items}
-                contentKey={activeLibrary.id}
+                items={recentTabItems}
+                contentKey={activeLibrary?.id ?? ALL_LIBRARIES_TAB}
                 tabs={
-                  shelves.libraries.length > 1 && (
+                  showAllTab && (
                     <ShelfTabs
                       label="Library"
-                      tabs={shelves.libraries.map((l) => ({ key: l.id, label: l.name }))}
-                      active={activeLibrary.id}
+                      tabs={[
+                        { key: ALL_LIBRARIES_TAB, label: "All" },
+                        ...libs.map((l) => ({ key: l.id, label: l.name })),
+                      ]}
+                      active={activeLibrary?.id ?? ALL_LIBRARIES_TAB}
                       onChange={setLibraryTab}
                     />
                   )
                 }
                 trailing={
-                  <Link
-                    to={`/library/${activeLibrary.id}`}
-                    className="text-[13px] text-text-muted no-underline hover:text-text hover:underline"
-                  >
-                    See all
-                  </Link>
+                  // "All" spans several libraries, so there's no single page to see all of.
+                  activeLibrary && (
+                    <Link
+                      to={`/library/${activeLibrary.id}`}
+                      className="text-[13px] text-text-muted no-underline hover:text-text hover:underline"
+                    >
+                      See all
+                    </Link>
+                  )
                 }
               />
             )}

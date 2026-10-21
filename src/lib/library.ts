@@ -43,7 +43,11 @@ export async function getNextUp(api: Api, userId: string, limit = 24): Promise<B
   return res.data.Items ?? [];
 }
 
-/** "Recently Added" shelf, optionally scoped to one library. */
+/**
+ * "Recently Added" shelf, optionally scoped to one library. Shows appear as
+ * their series (whose card carries an unwatched-episode count), never as a
+ * bare episode.
+ */
 export async function getLatestMedia(
   api: Api,
   userId: string,
@@ -58,7 +62,41 @@ export async function getLatestMedia(
     fields: [...DEFAULT_FIELDS, ItemFields.DateCreated],
     enableImages: true,
   });
-  return res.data ?? [];
+  return promoteEpisodesToSeries(api, userId, res.data ?? []);
+}
+
+/**
+ * The server's Latest grouping (GroupItems, on by default) already folds a
+ * series with 2+ new episodes into the series itself, but a series with
+ * exactly one new episode comes back as that episode. This swaps those
+ * lone episodes for their series too, at the same position in the list.
+ */
+async function promoteEpisodesToSeries(api: Api, userId: string, items: BaseItemDto[]): Promise<BaseItemDto[]> {
+  const seriesIds = [
+    ...new Set(items.filter((i) => i.Type === BaseItemKind.Episode && i.SeriesId).map((i) => i.SeriesId!)),
+  ];
+  if (seriesIds.length === 0) return items;
+
+  const res = await getLibraryApi(api).getItems({
+    userId,
+    ids: seriesIds,
+    fields: [...DEFAULT_FIELDS, ItemFields.DateCreated],
+    enableImages: true,
+  });
+  const seriesById = new Map((res.data.Items ?? []).map((s) => [s.Id, s]));
+
+  const seen = new Set<string>();
+  const out: BaseItemDto[] = [];
+  for (const item of items) {
+    const series = item.Type === BaseItemKind.Episode && item.SeriesId ? seriesById.get(item.SeriesId) : undefined;
+    // Keep the episode's DateCreated: Home's cross-library merge should sort
+    // on when the new episode arrived, not when the series was first added.
+    const entry = series ? { ...series, DateCreated: item.DateCreated } : item;
+    if (entry.Id && seen.has(entry.Id)) continue;
+    if (entry.Id) seen.add(entry.Id);
+    out.push(entry);
+  }
+  return out;
 }
 
 export interface LibraryGridQuery {

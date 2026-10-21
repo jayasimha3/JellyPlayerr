@@ -74,6 +74,18 @@ pub struct Settings {
     /// and shows as two half-width rows). Not enforced here.
     #[serde(default = "default_recent_layout")]
     pub home_recent_layout: String,
+    /// Height, in rem, of the Home hero's backdrop image. Anything above the
+    /// hero's own 32rem runs on behind the rows below and fades out there.
+    /// Not clamped here — the settings slider bounds it.
+    #[serde(default = "default_hero_backdrop_height")]
+    pub home_hero_backdrop_height: f64,
+    /// Same, for the movie/series/episode detail page hero.
+    #[serde(default = "default_hero_backdrop_height")]
+    pub detail_hero_backdrop_height: f64,
+}
+
+fn default_hero_backdrop_height() -> f64 {
+    32.0
 }
 
 fn default_recent_layout() -> String {
@@ -113,6 +125,8 @@ impl Default for Settings {
             favorite_button_enabled: false,
             detail_poster_enabled: default_true(),
             home_recent_layout: default_recent_layout(),
+            home_hero_backdrop_height: default_hero_backdrop_height(),
+            detail_hero_backdrop_height: default_hero_backdrop_height(),
         }
     }
 }

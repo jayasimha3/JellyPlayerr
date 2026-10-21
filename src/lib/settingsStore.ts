@@ -65,7 +65,16 @@ export interface AppSettings {
   detail_poster_enabled: boolean;
   /** Home's Recently Added layout: a tab per library, one combined row, or movies/shows as two half-width rows. */
   home_recent_layout: RecentLayout;
+  /** Home hero backdrop image height in rem. Above HERO_HEIGHT_REM, the art runs on behind the rows below and fades out. */
+  home_hero_backdrop_height: number;
+  /** Same, for the detail page hero. */
+  detail_hero_backdrop_height: number;
 }
+
+/** The heroes' own box height in rem — also the backdrop height setting's default and minimum. */
+export const HERO_HEIGHT_REM = 32;
+/** Upper bound for the backdrop height sliders. */
+export const HERO_BACKDROP_MAX_REM = 48;
 
 export type RecentLayout = "tabs" | "combined" | "split";
 
@@ -84,6 +93,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   favorite_button_enabled: false,
   detail_poster_enabled: true,
   home_recent_layout: "tabs",
+  home_hero_backdrop_height: HERO_HEIGHT_REM,
+  detail_hero_backdrop_height: HERO_HEIGHT_REM,
 };
 
 /** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */

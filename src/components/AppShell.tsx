@@ -120,6 +120,12 @@ export default function AppShell() {
   const location = useLocation();
   const navigationType = useNavigationType();
   const [searchTerm, setSearchTerm] = useState("");
+  // The search bar sits collapsed to its icon until opened. It also stays
+  // open whenever it holds a term (see searchExpanded), so the results'
+  // query never vanishes just because focus moved into the results.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchExpanded = searchOpen || searchTerm !== "";
   const [sonarrEnabled, setSonarrEnabled] = useState(false);
   const [radarrEnabled, setRadarrEnabled] = useState(false);
   const [seerrEnabled, setSeerrEnabled] = useState(false);
@@ -219,6 +225,16 @@ export default function AppShell() {
       // they started searching, instead of lingering on an empty results page.
       navigate(returnToRef.current ?? "/", { replace: true });
     }
+  }
+
+  function handleSearchIconClick() {
+    if (searchExpanded && !searchTerm) {
+      setSearchOpen(false);
+      searchInputRef.current?.blur();
+      return;
+    }
+    setSearchOpen(true);
+    searchInputRef.current?.focus();
   }
 
   async function handleLogout() {
@@ -348,23 +364,51 @@ export default function AppShell() {
           )}
           {!hideSearch && (
             <div className="relative min-w-0 flex-1">
-              <div className="flex items-center gap-2.5 rounded-[10px] border border-border bg-surface/80 px-3.5 py-2.5 shadow-lg shadow-black/20 backdrop-blur-md transition-colors focus-within:border-accent/60">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0 text-text-muted">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M21 21l-4.3-4.3" />
-                </svg>
+              <div
+                data-open={searchExpanded}
+                className="search-unfurl flex items-center border border-border bg-surface/80 shadow-lg shadow-black/20 backdrop-blur-md"
+              >
+                {/* preventDefault on mousedown keeps focus in the input, so
+                    clicking the icon while open doesn't first blur (and
+                    collapse) the bar and then immediately reopen it. */}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleSearchIconClick}
+                  title="Search"
+                  aria-label="Search"
+                  aria-expanded={searchExpanded}
+                  className="flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center text-text-muted transition-colors hover:text-text"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M21 21l-4.3-4.3" />
+                  </svg>
+                </button>
                 <input
+                  ref={searchInputRef}
                   value={searchTerm}
                   onChange={(e) => handleSearchChange(e.currentTarget.value)}
+                  onFocus={() => setSearchOpen(true)}
+                  onBlur={() => setSearchOpen(false)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      if (searchTerm) handleSearchChange("");
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  tabIndex={searchExpanded ? 0 : -1}
+                  aria-hidden={!searchExpanded}
                   placeholder="Search movies, shows…"
-                  className="w-full bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
+                  className="search-unfurl-input min-w-0 flex-1 bg-transparent text-sm text-text placeholder:text-text-muted outline-none"
                 />
                 {searchTerm && (
                   <button
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => handleSearchChange("")}
                     title="Clear search"
                     aria-label="Clear search"
-                    className="flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-text-faint transition-colors hover:text-text"
+                    className="mr-3 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-text-faint transition-colors hover:text-text"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M6 6l12 12M18 6L6 18" />
