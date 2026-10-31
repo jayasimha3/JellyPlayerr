@@ -1083,7 +1083,7 @@ export default function ItemDetailScreen() {
     setRatings(undefined);
     if (!connection || !ratingsType || !ratingsTmdbId) return;
     let cancelled = false;
-    // Seerr's "Show ratings" setting (Settings → Integrations) —
+    // Seerr's "Show ratings" setting (Settings → Server connections) —
     // getArrConfig is cached, so this costs nothing beyond the first read.
     getArrConfig()
       .then((config) =>

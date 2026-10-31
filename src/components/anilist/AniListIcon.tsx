@@ -1,15 +1,11 @@
 /**
- * Single-color "AL" mark: a solid A and L, tinted by `currentColor`. Drawn to
- * echo AniList's logo, not copied from it.
+ * Single-color AniList mark (path from the Simple Icons set), tinted by
+ * `currentColor`.
  */
 export default function AniListIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path
-        fillRule="evenodd"
-        d="M2 19.5 7.4 4.5h2.7l5.4 15h-2.8l-1-2.9H5.8l-1 2.9H2ZM6.6 14.3h4.2L8.7 8.2l-2.1 6.1Z"
-      />
-      <path d="M17 4.5h2.5v12.7H22v2.3h-5V4.5Z" />
+      <path d="M24 17.53v2.421c0 .71-.391 1.101-1.1 1.101h-5l-.057-.165L11.84 3.736c.106-.502.46-.788 1.053-.788h2.422c.71 0 1.1.391 1.1 1.1v12.38H22.9c.71 0 1.1.392 1.1 1.101zM11.034 2.947l6.337 18.104h-4.918l-1.052-3.131H6.019l-1.077 3.131H0L6.361 2.948h4.673zm-.66 10.96-1.69-5.014-1.541 5.015h3.23z" />
     </svg>
   );
 }

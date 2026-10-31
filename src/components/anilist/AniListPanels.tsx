@@ -78,7 +78,7 @@ function ConnectionState() {
           variant="primary"
           onClick={() => {
             setPanel("closed");
-            navigate("/settings?section=connections");
+            navigate("/settings?section=integrations");
           }}
         >
           Connect AniList

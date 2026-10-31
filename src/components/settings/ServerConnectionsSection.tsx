@@ -41,7 +41,6 @@ import {
   ProwlarrUnauthorizedError,
 } from "../../lib/prowlarr";
 import Button from "../ui/Button";
-import AniListSection from "./AniListSection";
 import { SectionHeader, selectClass } from "./shared";
 
 type ConnectionTestState =
@@ -500,7 +499,7 @@ export default function ServerConnectionsSection() {
   if (config === null) {
     return (
       <div className="flex flex-col gap-10">
-        <SectionHeader title="Integrations" />
+        <SectionHeader title="Server connections" />
         <p className="text-text-muted">Loading…</p>
       </div>
     );
@@ -508,11 +507,10 @@ export default function ServerConnectionsSection() {
 
   return (
     <div className="flex flex-col gap-8">
-      <SectionHeader title="Integrations" />
+      <SectionHeader title="Server connections" />
       <p className="-mt-4 text-xs text-text-faint">
         Connect Sonarr, Radarr, Seerr, and Prowlarr to manage monitoring, searches, requests, and
-        indexers from JellyPlayerr, and AniList to track what you're watching. Tap a service below to
-        configure it.
+        indexers from JellyPlayerr. Tap a service below to configure it.
       </p>
 
       <div className="flex items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
@@ -553,8 +551,6 @@ export default function ServerConnectionsSection() {
           />
         ))}
       </div>
-
-      <AniListSection />
     </div>
   );
 }

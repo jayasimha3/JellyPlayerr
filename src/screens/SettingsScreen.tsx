@@ -7,6 +7,7 @@ import SubtitleAppearanceSection from "../components/settings/SubtitleAppearance
 import ClientSettingsSection from "../components/settings/ClientSettingsSection";
 import ServerConnectionsSection from "../components/settings/ServerConnectionsSection";
 import AccountSection from "../components/settings/AccountSection";
+import IntegrationsSection from "../components/settings/IntegrationsSection";
 
 /**
  * Covers two distinct kinds of settings, kept clearly separated in the UI:
@@ -29,7 +30,7 @@ import AccountSection from "../components/settings/AccountSection";
  * the menu rather than a subsection.
  */
 
-type SectionId = "playback" | "subtitles" | "client" | "connections" | "account";
+type SectionId = "playback" | "subtitles" | "client" | "connections" | "integrations" | "account";
 
 interface SectionDef {
   id: SectionId;
@@ -73,13 +74,24 @@ const SECTIONS: SectionDef[] = [
   },
   {
     id: "connections",
-    title: "Integrations",
-    description: "Connect Sonarr, Radarr, Seerr, Prowlarr, and AniList to manage your library and track what you watch.",
+    title: "Server connections",
+    description: "Connect Sonarr, Radarr, Seerr, and Prowlarr to manage monitoring, searches, requests, and indexers from JellyPlayerr.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="4" width="18" height="7" rx="1.5" />
         <rect x="3" y="13" width="18" height="7" rx="1.5" />
         <path d="M7 7.5h.01M7 16.5h.01" strokeWidth="2.2" />
+      </svg>
+    ),
+  },
+  {
+    id: "integrations",
+    title: "Integrations",
+    description: "Log in to services like AniList to track what you watch.",
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+        <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
       </svg>
     ),
   },
@@ -177,6 +189,8 @@ export default function SettingsScreen() {
         <ClientSettingsSection />
       ) : active === "connections" ? (
         <ServerConnectionsSection />
+      ) : active === "integrations" ? (
+        <IntegrationsSection />
       ) : (
         <AccountSection />
       )}
