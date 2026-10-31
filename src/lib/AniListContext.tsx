@@ -36,8 +36,6 @@ interface AniListContextValue {
   viewer: AniListViewer | null;
   /** The currently-watching list, most recently updated first. */
   entries: AniListEntry[];
-  /** Series with episodes out that aren't logged yet — the badge on the Home button. */
-  newCount: number;
   /** Last failure from a list load or a save; cleared by the next success or dismissAlert. */
   alert: string | null;
   dismissAlert: () => void;
@@ -270,7 +268,6 @@ export function AniListProvider({ children }: { children: ReactNode }) {
       status,
       viewer,
       entries,
-      newCount: entries.filter((e) => e.aired !== null && e.aired > e.progress).length,
       alert,
       dismissAlert: () => setAlert(null),
       justCompleted,

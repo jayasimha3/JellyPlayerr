@@ -7,7 +7,6 @@ import SubtitleAppearanceSection from "../components/settings/SubtitleAppearance
 import ClientSettingsSection from "../components/settings/ClientSettingsSection";
 import ServerConnectionsSection from "../components/settings/ServerConnectionsSection";
 import AccountSection from "../components/settings/AccountSection";
-import AniListSection from "../components/settings/AniListSection";
 
 /**
  * Covers two distinct kinds of settings, kept clearly separated in the UI:
@@ -30,7 +29,7 @@ import AniListSection from "../components/settings/AniListSection";
  * the menu rather than a subsection.
  */
 
-type SectionId = "playback" | "subtitles" | "client" | "connections" | "anilist" | "account";
+type SectionId = "playback" | "subtitles" | "client" | "connections" | "account";
 
 interface SectionDef {
   id: SectionId;
@@ -74,24 +73,13 @@ const SECTIONS: SectionDef[] = [
   },
   {
     id: "connections",
-    title: "Server connections",
-    description: "Connect Sonarr, Radarr, Seerr, and Prowlarr to manage monitoring, searches, requests, and indexers from JellyPlayerr.",
+    title: "Integrations",
+    description: "Connect Sonarr, Radarr, Seerr, Prowlarr, and AniList to manage your library and track what you watch.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
         <rect x="3" y="4" width="18" height="7" rx="1.5" />
         <rect x="3" y="13" width="18" height="7" rx="1.5" />
         <path d="M7 7.5h.01M7 16.5h.01" strokeWidth="2.2" />
-      </svg>
-    ),
-  },
-  {
-    id: "anilist",
-    title: "AniList",
-    description: "Log in to see what you're watching, log episodes, rate series, and read your activity feed.",
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 6h10M4 12h7M4 18h10" />
-        <path d="M17 10l4 2.5-4 2.5z" fill="currentColor" />
       </svg>
     ),
   },
@@ -189,8 +177,6 @@ export default function SettingsScreen() {
         <ClientSettingsSection />
       ) : active === "connections" ? (
         <ServerConnectionsSection />
-      ) : active === "anilist" ? (
-        <AniListSection />
       ) : (
         <AccountSection />
       )}

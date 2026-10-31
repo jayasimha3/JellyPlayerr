@@ -12,9 +12,9 @@ import Button from "../ui/Button";
 
 type Tab = "watching" | "activity";
 
-/** The icon button in the top-right of Home. A badge counts series with episodes you haven't logged. */
+/** The icon button in the top-right of Home. */
 export function AniListButton() {
-  const { status, newCount, panel, setPanel } = useAniList();
+  const { status, panel, setPanel } = useAniList();
   if (status === "off") return null;
   const open = panel !== "closed";
   return (
@@ -23,18 +23,13 @@ export function AniListButton() {
       type="button"
       onClick={() => setPanel(open ? "closed" : "popover")}
       title="AniList"
-      aria-label={newCount > 0 ? `AniList, ${newCount} with new episodes` : "AniList"}
+      aria-label="AniList"
       aria-expanded={open}
       className={`relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border bg-surface/80 shadow-lg shadow-black/20 backdrop-blur-md transition-colors ${
         open ? "border-accent/60 text-accent" : "border-border text-text-muted hover:text-text"
       }`}
     >
       <AniListIcon />
-      {newCount > 0 && (
-        <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full border-2 border-bg bg-accent px-1 text-[10px] font-bold text-white">
-          {newCount}
-        </span>
-      )}
     </button>
   );
 }
@@ -83,7 +78,7 @@ function ConnectionState() {
           variant="primary"
           onClick={() => {
             setPanel("closed");
-            navigate("/settings?section=anilist");
+            navigate("/settings?section=connections");
           }}
         >
           Connect AniList
@@ -255,17 +250,15 @@ export function AniListDrawer() {
               {selected ? (
                 <div key={selected.mediaId} className="flex flex-col">
                   <div className="relative h-28 overflow-hidden bg-surface-raised">
-                    {selected.cover && (
-                      <FadeImage
-                        src={selected.cover}
-                        alt=""
-                        draggable={false}
-                        className="h-full w-full scale-110 object-cover opacity-40 blur-md"
-                      />
+                    {selected.banner ? (
+                      <FadeImage src={selected.banner} alt="" draggable={false} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="absolute inset-0 opacity-35" style={{ backgroundColor: selected.color ?? undefined }} />
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-surface to-transparent" />
                   </div>
-                  <div className="-mt-12 flex items-end gap-4 px-5">
+                  {/* relative z-10 so the banner's fade overlay (positioned) doesn't paint over the poster. */}
+                  <div className="relative z-10 -mt-12 flex items-end gap-4 px-5">
                     <Poster src={selected.cover} color={selected.color} className="h-[7.5rem] w-[5.25rem] shadow-lg shadow-black/40" />
                     <div className="flex min-w-0 flex-col gap-1.5 pb-1">
                       <h3 className="font-serif text-xl font-medium leading-tight tracking-tight text-text">{selected.title}</h3>

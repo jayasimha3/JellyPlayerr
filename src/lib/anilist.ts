@@ -105,6 +105,8 @@ export interface AniListEntry {
   cover: string | null;
   /** AniList's average cover color ("#rrggbb"), for a placeholder behind the art. */
   color: string | null;
+  /** Wide promotional art, when the series has any. */
+  banner: string | null;
   siteUrl: string | null;
   status: ListStatus;
   /** Episodes watched. */
@@ -166,7 +168,7 @@ query ($userId: Int) {
     lists { entries {
       progress score status
       media {
-        id siteUrl episodes status
+        id siteUrl episodes status bannerImage
         title { userPreferred }
         coverImage { large color }
         nextAiringEpisode { episode airingAt }
@@ -187,6 +189,7 @@ interface WatchingResponse {
           siteUrl: string | null;
           episodes: number | null;
           status: string | null;
+          bannerImage: string | null;
           title: { userPreferred: string | null };
           coverImage: { large: string | null; color: string | null } | null;
           nextAiringEpisode: { episode: number; airingAt: number } | null;
@@ -223,6 +226,7 @@ export async function getWatching(userId: number): Promise<AniListEntry[]> {
         title: m.title.userPreferred ?? "Untitled",
         cover: m.coverImage?.large ?? null,
         color: m.coverImage?.color ?? null,
+        banner: m.bannerImage,
         siteUrl: m.siteUrl,
         status: e.status,
         progress: e.progress ?? 0,

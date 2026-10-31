@@ -12,7 +12,6 @@ import { useAniList } from "../../lib/AniListContext";
 import { DEFAULT_SETTINGS, getSettings, saveSettings, type AppSettings } from "../../lib/settingsStore";
 import Button from "../ui/Button";
 import { openExternal } from "../anilist/shared";
-import { SectionHeader } from "./shared";
 
 const REDIRECT_URL = "https://anilist.co/api/v2/oauth/pin";
 const DEVELOPER_URL = "https://anilist.co/settings/developer";
@@ -117,11 +116,13 @@ export default function AniListSection() {
   const trimmedId = clientId.trim();
 
   return (
-    <div className="flex flex-col gap-6">
-      <SectionHeader title="AniList" />
-      <p className="-mt-3 text-sm text-text-muted">
-        See what you're watching, log episodes, rate finished series, and read your activity feed from a button on Home.
-      </p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-serif text-lg font-medium tracking-tight text-text">AniList</h2>
+        <p className="text-xs text-text-faint">
+          See what you're watching, log episodes, rate finished series, and read your activity feed from a button on Home.
+        </p>
+      </div>
 
       <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-5">
         <label className="flex items-start gap-2 text-sm text-text">
