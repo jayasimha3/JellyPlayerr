@@ -296,6 +296,31 @@ export default function ClientSettingsSection() {
             </label>
           ))}
         </div>
+
+        <div className={`flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-5 ${!settings.watchlist_enabled ? "opacity-50" : ""}`}>
+          <p className="text-sm font-medium text-text">Watchlist layout</p>
+          {(
+            [
+              ["tabs", "Tabs", "Shows and Movies tabs, top 3 as wide cards."],
+              ["columns", "Side by side", "Top 3 shows and top 3 movies at once."],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <label key={value} className="flex items-start gap-2 text-sm text-text">
+              <input
+                type="radio"
+                name="home_watchlist_layout"
+                className="mt-1"
+                disabled={!settings.watchlist_enabled}
+                checked={settings.home_watchlist_layout === value}
+                onChange={() => persist({ ...settings, home_watchlist_layout: value })}
+              />
+              <span>
+                {label}
+                <span className="block text-xs text-text-faint">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
       </section>
 
       <section className="flex flex-col gap-4">

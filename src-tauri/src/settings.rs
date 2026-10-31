@@ -74,6 +74,10 @@ pub struct Settings {
     /// and shows as two half-width rows). Not enforced here.
     #[serde(default = "default_recent_layout")]
     pub home_recent_layout: String,
+    /// How Home's watchlist panel is laid out: "tabs" (Shows/Movies tabs of
+    /// wide cards) or "columns" (both lists side by side). Not enforced here.
+    #[serde(default = "default_watchlist_layout")]
+    pub home_watchlist_layout: String,
     /// Height, in rem, of the Home hero's backdrop image. Anything above the
     /// hero's own 32rem runs on behind the rows below and fades out there.
     /// Not clamped here — the settings slider bounds it.
@@ -89,6 +93,10 @@ fn default_hero_backdrop_height() -> f64 {
 }
 
 fn default_recent_layout() -> String {
+    "tabs".to_string()
+}
+
+fn default_watchlist_layout() -> String {
     "tabs".to_string()
 }
 
@@ -125,6 +133,7 @@ impl Default for Settings {
             favorite_button_enabled: false,
             detail_poster_enabled: default_true(),
             home_recent_layout: default_recent_layout(),
+            home_watchlist_layout: default_watchlist_layout(),
             home_hero_backdrop_height: default_hero_backdrop_height(),
             detail_hero_backdrop_height: default_hero_backdrop_height(),
         }

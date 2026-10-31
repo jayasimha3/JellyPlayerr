@@ -219,7 +219,11 @@ export default function HomeScreen() {
                 )}
                 {showWatchlist && (
                   <div className="page-reveal min-w-0 lg:w-[47rem] lg:flex-shrink-0">
-                    <WatchlistHomePanel api={session.api} watchlist={watchlist} />
+                    <WatchlistHomePanel
+                      api={session.api}
+                      watchlist={watchlist}
+                      layout={homeSettings.home_watchlist_layout ?? "tabs"}
+                    />
                   </div>
                 )}
               </div>

@@ -65,6 +65,8 @@ export interface AppSettings {
   detail_poster_enabled: boolean;
   /** Home's Recently Added layout: a tab per library, one combined row, or movies/shows as two half-width rows. */
   home_recent_layout: RecentLayout;
+  /** Home's watchlist panel: Shows/Movies tabs of wide cards, or both lists side by side. */
+  home_watchlist_layout: WatchlistLayout;
   /** Home hero backdrop image height in rem. Above HERO_HEIGHT_REM, the art runs on behind the rows below and fades out. */
   home_hero_backdrop_height: number;
   /** Same, for the detail page hero. */
@@ -77,6 +79,8 @@ export const HERO_HEIGHT_REM = 32;
 export const HERO_BACKDROP_MAX_REM = 48;
 
 export type RecentLayout = "tabs" | "combined" | "split";
+
+export type WatchlistLayout = "tabs" | "columns";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   preferred_audio_language: null,
@@ -93,6 +97,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   favorite_button_enabled: false,
   detail_poster_enabled: true,
   home_recent_layout: "tabs",
+  home_watchlist_layout: "tabs",
   home_hero_backdrop_height: HERO_HEIGHT_REM,
   detail_hero_backdrop_height: HERO_HEIGHT_REM,
 };
