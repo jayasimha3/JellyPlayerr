@@ -94,6 +94,13 @@ pub fn get_arr_api_key(integration: String) -> Result<Option<String>, String> {
     }
 }
 
+/// Non-command read of an integration's key, for Rust modules (anilist.rs)
+/// that attach the secret themselves so it never has to pass through the
+/// renderer on every request.
+pub fn get_arr_api_key_internal(integration: &str) -> Result<Option<String>, String> {
+    get_arr_api_key(integration.to_string())
+}
+
 /// Deletes the saved API key for an arr-stack integration, if any.
 #[tauri::command(async)]
 pub fn delete_arr_api_key(integration: String) -> Result<(), String> {

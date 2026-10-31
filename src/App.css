@@ -471,6 +471,41 @@ body.player-active {
   }
 }
 
+/* AniList popover and slide-over panel (Home). The popover drops in from its
+   button; the drawer slides in from the right over a fading scrim. */
+@keyframes anilist-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes anilist-drawer-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
+  }
+}
+
+@keyframes anilist-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.anilist-popover {
+  transform-origin: top right;
+  animation: anilist-popover-in 160ms ease-out backwards;
+}
+
+.anilist-drawer {
+  animation: anilist-drawer-in 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.anilist-scrim {
+  animation: anilist-scrim-in 200ms ease-out backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Listed with [data-shown] too, or that rule's higher specificity
      would keep its transitions here. */
@@ -485,6 +520,11 @@ body.player-active {
   .search-unfurl-input,
   .search-unfurl[data-open="true"] .search-unfurl-input {
     transition: none;
+  }
+  .anilist-popover,
+  .anilist-drawer,
+  .anilist-scrim {
+    animation: none;
   }
   /* Still lift and press, just without the movement in between. */
   .media-card-art,

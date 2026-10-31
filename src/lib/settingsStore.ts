@@ -71,6 +71,10 @@ export interface AppSettings {
   home_hero_backdrop_height: number;
   /** Same, for the detail page hero. */
   detail_hero_backdrop_height: number;
+  /** Show the AniList button (watching list + activity feed) on Home. The token itself is in the OS keychain. */
+  anilist_enabled: boolean;
+  /** Client id of the user's own AniList API client — builds the login URL. */
+  anilist_client_id: string;
 }
 
 /** The heroes' own box height in rem — also the backdrop height setting's default and minimum. */
@@ -100,6 +104,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   home_watchlist_layout: "tabs",
   home_hero_backdrop_height: HERO_HEIGHT_REM,
   detail_hero_backdrop_height: HERO_HEIGHT_REM,
+  anilist_enabled: false,
+  anilist_client_id: "",
 };
 
 /** Curated accent color choices, each with a pre-picked lighter hover shade (App.css's --color-accent-hover). */

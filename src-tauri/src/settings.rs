@@ -86,6 +86,14 @@ pub struct Settings {
     /// Same, for the movie/series/episode detail page hero.
     #[serde(default = "default_hero_backdrop_height")]
     pub detail_hero_backdrop_height: f64,
+    /// Whether the AniList button (and its watching/activity panel) shows on
+    /// Home. The access token itself lives in the OS keychain (anilist.rs).
+    #[serde(default)]
+    pub anilist_enabled: bool,
+    /// Client id of the user's own AniList API client (anilist.co/settings/
+    /// developer), used to build the login URL. Not a secret.
+    #[serde(default)]
+    pub anilist_client_id: String,
 }
 
 fn default_hero_backdrop_height() -> f64 {
@@ -136,6 +144,8 @@ impl Default for Settings {
             home_watchlist_layout: default_watchlist_layout(),
             home_hero_backdrop_height: default_hero_backdrop_height(),
             detail_hero_backdrop_height: default_hero_backdrop_height(),
+            anilist_enabled: false,
+            anilist_client_id: String::new(),
         }
     }
 }

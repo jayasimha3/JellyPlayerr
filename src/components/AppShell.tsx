@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useAuth } from "../lib/AuthContext";
+import { useAniList } from "../lib/AniListContext";
 import { getArrConfig, subscribeArrConfig } from "../lib/arrConfigStore";
 import type { ArrConfig } from "../lib/arrConfigStore";
 import { FullBleedContext } from "../lib/FullBleedContext";
@@ -9,6 +10,7 @@ import { PageLoadingContext } from "../lib/PageLoadingContext";
 import SonarrIcon from "./sonarr/SonarrIcon";
 import RadarrIcon from "./radarr/RadarrIcon";
 import SeerrIcon from "./seerr/SeerrIcon";
+import AniListPanels, { AniListButton } from "./anilist/AniListPanels";
 import OverlayScrollbar from "./ui/OverlayScrollbar";
 import { useSlidingIndicator } from "./ui/useSlidingIndicator";
 
@@ -116,8 +118,11 @@ const MAINTENANCE_NAV_ITEM: NavItem = {
  */
 export default function AppShell() {
   const { logout } = useAuth();
+  const { setPanel: setAniListPanel } = useAniList();
   const navigate = useNavigate();
   const location = useLocation();
+  // The AniList button and its panels live on Home only.
+  const onHome = location.pathname === "/";
   const navigationType = useNavigationType();
   const [searchTerm, setSearchTerm] = useState("");
   // The search bar sits collapsed to its icon until opened. It also stays
@@ -197,6 +202,10 @@ export default function AppShell() {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (location.pathname !== "/") setAniListPanel("closed");
+  }, [location.pathname, setAniListPanel]);
 
   useEffect(() => {
     if (location.pathname === "/search") {
@@ -419,6 +428,14 @@ export default function AppShell() {
             </div>
           )}
         </div>
+        {onHome && (
+          <>
+            <div className="absolute right-8 top-5 z-10">
+              <AniListButton />
+            </div>
+            <AniListPanels />
+          </>
+        )}
         {pageLoading && (
           <div
             role="progressbar"
