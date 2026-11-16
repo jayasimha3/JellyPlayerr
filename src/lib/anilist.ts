@@ -300,6 +300,156 @@ export async function getActivity(scope: ActivityScope, userId: number): Promise
   return out;
 }
 
+// --- Search & details ---
+
+/** A series as shown on a details page / search result; independent of whether it's on the viewer's list. */
+export interface AniListMedia {
+  mediaId: number;
+  title: string;
+  cover: string | null;
+  color: string | null;
+  banner: string | null;
+  siteUrl: string | null;
+  /** "TV", "Movie", "OVA"… already prettified. */
+  format: string | null;
+  /** Airing state: "Airing", "Finished", "Not yet released", … */
+  airing: string | null;
+  episodes: number | null;
+  /** Minutes per episode. */
+  duration: number | null;
+  season: string | null;
+  year: number | null;
+  /** 0–100, null when unrated. */
+  averageScore: number | null;
+  genres: string[];
+  studio: string | null;
+  /** Plain-text synopsis. */
+  description: string | null;
+  nextAiring: { episode: number; airingAt: number } | null;
+  /** The viewer's list status for it, null when not on their list. */
+  listStatus: ListStatus | null;
+}
+
+const MEDIA_FIELDS = `
+  id siteUrl format status episodes duration season seasonYear averageScore genres description(asHtml: false) bannerImage
+  title { userPreferred }
+  coverImage { large color }
+  studios(isMain: true) { nodes { name } }
+  nextAiringEpisode { episode airingAt }
+  mediaListEntry { status }`;
+
+interface RawMedia {
+  id: number;
+  siteUrl: string | null;
+  format: string | null;
+  status: string | null;
+  episodes: number | null;
+  duration: number | null;
+  season: string | null;
+  seasonYear: number | null;
+  averageScore: number | null;
+  genres: string[] | null;
+  description: string | null;
+  bannerImage: string | null;
+  title: { userPreferred: string | null };
+  coverImage: { large: string | null; color: string | null } | null;
+  studios: { nodes: Array<{ name: string }> } | null;
+  nextAiringEpisode: { episode: number; airingAt: number } | null;
+  mediaListEntry: { status: ListStatus } | null;
+}
+
+const FORMAT_LABELS: Record<string, string> = {
+  TV: "TV",
+  TV_SHORT: "TV Short",
+  MOVIE: "Movie",
+  SPECIAL: "Special",
+  OVA: "OVA",
+  ONA: "ONA",
+  MUSIC: "Music",
+};
+
+const AIRING_LABELS: Record<string, string> = {
+  RELEASING: "Airing",
+  FINISHED: "Finished",
+  NOT_YET_RELEASED: "Not yet released",
+  CANCELLED: "Cancelled",
+  HIATUS: "On hiatus",
+};
+
+function titleCase(s: string): string {
+  return s.charAt(0) + s.slice(1).toLowerCase();
+}
+
+/** AniList descriptions carry <br> and a few inline tags even with asHtml: false. */
+function plainText(html: string | null): string | null {
+  if (!html) return null;
+  const text = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text || null;
+}
+
+function toMedia(m: RawMedia): AniListMedia {
+  return {
+    mediaId: m.id,
+    title: m.title.userPreferred ?? "Untitled",
+    cover: m.coverImage?.large ?? null,
+    color: m.coverImage?.color ?? null,
+    banner: m.bannerImage,
+    siteUrl: m.siteUrl,
+    format: m.format ? (FORMAT_LABELS[m.format] ?? titleCase(m.format)) : null,
+    airing: m.status ? (AIRING_LABELS[m.status] ?? titleCase(m.status)) : null,
+    episodes: m.episodes,
+    duration: m.duration,
+    season: m.season ? titleCase(m.season) : null,
+    year: m.seasonYear,
+    averageScore: m.averageScore,
+    genres: m.genres ?? [],
+    studio: m.studios?.nodes[0]?.name ?? null,
+    description: plainText(m.description),
+    nextAiring: m.nextAiringEpisode,
+    listStatus: m.mediaListEntry?.status ?? null,
+  };
+}
+
+const SEARCH = `
+query ($search: String) {
+  Page(page: 1, perPage: 20) {
+    media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false) { ${MEDIA_FIELDS} }
+  }
+}`;
+
+const DETAILS = `query ($id: Int) { Media(id: $id, type: ANIME) { ${MEDIA_FIELDS} } }`;
+
+const mediaCache = new Map<number, AniListMedia>();
+
+/** Anime matching a title search, best match first. Also primes the details cache. */
+export async function searchAnime(term: string): Promise<AniListMedia[]> {
+  const data = await query<{ Page: { media: RawMedia[] } }>(SEARCH, { search: term });
+  return data.Page.media.map((raw) => {
+    const media = toMedia(raw);
+    mediaCache.set(media.mediaId, media);
+    return media;
+  });
+}
+
+/** Full details for one series; cached for the session (list status excepted, callers overlay their own). */
+export async function getMedia(mediaId: number): Promise<AniListMedia> {
+  const cached = mediaCache.get(mediaId);
+  if (cached) return cached;
+  const data = await query<{ Media: RawMedia }>(DETAILS, { id: mediaId });
+  const media = toMedia(data.Media);
+  mediaCache.set(mediaId, media);
+  return media;
+}
+
 // --- Mutations ---
 
 const SAVE_ENTRY = `

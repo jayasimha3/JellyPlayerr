@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ActivityPanel from "../components/sonarr/ActivityPanel";
 import CalendarStrip from "../components/sonarr/CalendarStrip";
+import CalendarModal, { type CalendarItem } from "../components/arr/CalendarModal";
 import SonarrNotConfigured from "../components/sonarr/SonarrNotConfigured";
 import SonarrSeriesCard from "../components/sonarr/SonarrSeriesCard";
 import { useArrConnection } from "../lib/useArrConnection";
@@ -14,7 +15,22 @@ import {
   type SonarrQueueItem,
   type SonarrSeries,
 } from "../lib/sonarr";
-import { SONARR_SORTERS, getCalendarWeekRange, getSeriesDownloadStatus } from "../lib/sonarrLibrary";
+import {
+  SONARR_SORTERS,
+  collapseCalendarEntries,
+  getCalendarWeekRange,
+  getSeriesDownloadStatus,
+} from "../lib/sonarrLibrary";
+
+const calendarDateOf = (e: SonarrCalendarEntry) => e.airDateUtc ?? e.airDate;
+const calendarTitleOf = (e: SonarrCalendarEntry) => e.series?.title ?? "Unknown series";
+const calendarItems = (day: SonarrCalendarEntry[]): CalendarItem[] =>
+  collapseCalendarEntries(day).map(({ key, entry, label }) => ({
+    key,
+    title: calendarTitleOf(entry),
+    subtitle: label,
+    to: `/sonarr/series/${entry.seriesId}`,
+  }));
 import PageReveal from "../components/ui/PageReveal";
 
 type FilterId = "all" | "monitored" | "missing";
@@ -40,6 +56,7 @@ export default function SonarrScreen() {
   const [queue, setQueue] = useState<SonarrQueueItem[] | null>(null);
   const [history, setHistory] = useState<SonarrHistoryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [filter, setFilter] = useState<FilterId>("all");
   const [sort, setSort] = useState<SortId>("added");
   const [searchTerm, setSearchTerm] = useState("");
@@ -126,9 +143,21 @@ export default function SonarrScreen() {
     <PageReveal ready={ready} className="flex flex-col gap-6">
       <h1 className="font-serif text-2xl font-medium tracking-tight">Sonarr</h1>
 
+      {calendarOpen && (
+        <CalendarModal
+          fetchRange={(start, end) => getCalendar(connection.baseUrl, connection.apiKey, start, end)}
+          dateOf={calendarDateOf}
+          toItems={calendarItems}
+          titleOf={calendarTitleOf}
+          countNoun="episodes"
+          groupNoun="series"
+          onClose={() => setCalendarOpen(false)}
+        />
+      )}
+
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
         <div className="min-w-0 flex-[1.7]">
-          <CalendarStrip entries={calendar ?? []} />
+          <CalendarStrip entries={calendar ?? []} onOpenFull={() => setCalendarOpen(true)} />
         </div>
         <div className="min-w-0 flex-1">
           <ActivityPanel queue={queue} history={history} />

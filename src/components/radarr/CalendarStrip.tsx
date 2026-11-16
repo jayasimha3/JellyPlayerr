@@ -10,7 +10,13 @@ const WEEKDAY_FORMAT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
  * physical/cinema) instead of air date, and linking straight to the movie
  * itself rather than a series+episode.
  */
-export default function CalendarStrip({ entries }: { entries: RadarrCalendarEntry[] }) {
+export default function CalendarStrip({
+  entries,
+  onOpenFull,
+}: {
+  entries: RadarrCalendarEntry[];
+  onOpenFull: () => void;
+}) {
   const navigate = useNavigate();
   const days = groupCalendarByDay(entries);
 
@@ -18,10 +24,15 @@ export default function CalendarStrip({ entries }: { entries: RadarrCalendarEntr
     <section className="flex min-w-0 flex-col gap-4">
       <div className="flex items-baseline justify-between">
         <h2 className="font-serif text-xl font-medium tracking-tight text-text">Coming up</h2>
-        <span className="text-xs text-text-faint">
-          {days[0].date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} –{" "}
-          {days[6].date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-        </span>
+        <div className="flex items-baseline gap-3">
+          <span className="text-xs text-text-faint">
+            {days[0].date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} –{" "}
+            {days[6].date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          </span>
+          <button onClick={onOpenFull} className="text-xs font-medium text-accent hover:underline">
+            Full calendar
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-7">
         {days.map((day, i) => (

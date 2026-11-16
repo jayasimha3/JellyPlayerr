@@ -14,7 +14,18 @@ import {
   type RadarrQueueItem,
   type RadarrMovie,
 } from "../lib/radarr";
-import { RADARR_SORTERS, getCalendarWeekRange, getDownloadingMovieIds } from "../lib/radarrLibrary";
+import { RADARR_SORTERS, calendarDate, getCalendarWeekRange, getDownloadingMovieIds } from "../lib/radarrLibrary";
+import CalendarModal, { type CalendarItem } from "../components/arr/CalendarModal";
+
+const calendarItems = (day: RadarrCalendarEntry[]): CalendarItem[] =>
+  day.map((entry) => ({
+    key: String(entry.id),
+    title: entry.title,
+    subtitle: entry.year ? String(entry.year) : undefined,
+    to: `/radarr/movie/${entry.id}`,
+  }));
+const calendarDateOf = (e: RadarrCalendarEntry) => calendarDate(e);
+const calendarTitleOf = (e: RadarrCalendarEntry) => e.title;
 import PageReveal from "../components/ui/PageReveal";
 
 type FilterId = "all" | "monitored" | "missing";
@@ -37,6 +48,7 @@ export default function RadarrScreen() {
   const { connection, loading: connectionLoading } = useArrConnection("radarr");
   const [movies, setMovies] = useState<RadarrMovie[] | null>(null);
   const [calendar, setCalendar] = useState<RadarrCalendarEntry[] | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [queue, setQueue] = useState<RadarrQueueItem[] | null>(null);
   const [history, setHistory] = useState<RadarrHistoryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -113,9 +125,21 @@ export default function RadarrScreen() {
     <PageReveal ready={ready} className="flex flex-col gap-6">
       <h1 className="font-serif text-2xl font-medium tracking-tight">Radarr</h1>
 
+      {calendarOpen && (
+        <CalendarModal
+          fetchRange={(start, end) => getCalendar(connection.baseUrl, connection.apiKey, start, end)}
+          dateOf={calendarDateOf}
+          toItems={calendarItems}
+          titleOf={calendarTitleOf}
+          countNoun="releases"
+          groupNoun="titles"
+          onClose={() => setCalendarOpen(false)}
+        />
+      )}
+
       <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
         <div className="min-w-0 flex-[1.7]">
-          <CalendarStrip entries={calendar ?? []} />
+          <CalendarStrip entries={calendar ?? []} onOpenFull={() => setCalendarOpen(true)} />
         </div>
         <div className="min-w-0 flex-1">
           <ActivityPanel queue={queue} history={history} />

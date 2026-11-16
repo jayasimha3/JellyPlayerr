@@ -5,10 +5,14 @@ import { useAniList } from "../../lib/AniListContext";
 import ActivityFeed from "./ActivityFeed";
 import AniListIcon from "./AniListIcon";
 import EntryEditor from "./EntryEditor";
-import { ExpandingWatchingList, SelectableWatchingList } from "./WatchingList";
-import { Poster, EntrySubline, openExternal } from "./shared";
+import SearchPane from "./SearchPane";
+import SeriesDetail from "./SeriesDetail";
+import Shelf from "./Shelf";
+import { SelectableWatchingList } from "./WatchingList";
+import { EntrySubline, newEpisodes, openExternal } from "./shared";
 import FadeImage from "../ui/FadeImage";
 import Button from "../ui/Button";
+import OverlayScrollbar from "../ui/OverlayScrollbar";
 
 type Tab = "watching" | "activity";
 
@@ -94,6 +98,43 @@ function ConnectionState() {
   );
 }
 
+/** Header search box. Escape clears it before it can close the drawer. */
+function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="relative flex w-56 items-center">
+      <svg className="pointer-events-none absolute left-2.5 text-text-faint" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3.5-3.5" />
+      </svg>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.stopPropagation();
+            onChange("");
+          }
+        }}
+        placeholder="Search anime to add…"
+        aria-label="Search anime"
+        className="w-full rounded-full border border-border bg-surface-raised py-1.5 pl-8 pr-7 text-[13px] text-text outline-none transition-colors placeholder:text-text-faint focus:border-accent"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="absolute right-2 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-text-faint hover:text-text"
+        >
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      )}
+    </label>
+  );
+}
+
 function AlertBar() {
   const { alert, dismissAlert, status } = useAniList();
   if (!alert || status !== "ready") return null;
@@ -139,37 +180,58 @@ export function AniListPopover() {
 
   const format = viewer?.scoreFormat ?? "POINT_10";
   const connected = status === "ready";
+  const waiting = entries.reduce((sum, e) => sum + newEpisodes(e), 0);
 
   return (
     <div
       ref={ref}
       role="dialog"
       aria-label="AniList"
-      className="anilist-popover absolute right-8 top-[68px] z-30 flex max-h-[min(34rem,calc(100%-6rem))] w-[26rem] max-w-[calc(100%-4rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl shadow-black/60"
+      className="anilist-popover absolute right-8 top-[68px] z-30 flex max-h-[min(40rem,calc(100%-6rem))] w-[26rem] max-w-[calc(100%-4rem)] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl shadow-black/60"
     >
-      <div className="flex items-center justify-between border-b border-border px-3 py-2">
-        <TabBar tab={tab} onChange={setTab} watchingCount={entries.length} />
-        {viewer && (
+      <div className={`flex items-center justify-between gap-3 px-3.5 pb-2.5 pt-3 ${tab === "activity" || !connected ? "border-b border-border" : ""}`}>
+        {viewer ? (
           <button
             type="button"
             onClick={() => openExternal(viewer.siteUrl)}
             title="Open your AniList profile"
-            className="flex cursor-pointer items-center gap-2 text-xs text-text-muted transition-colors hover:text-text"
+            className="group flex min-w-0 cursor-pointer items-center gap-2.5 text-left"
           >
-            {viewer.name}
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-raised text-xs font-semibold text-text-muted">
+              {viewer.avatar ? (
+                <FadeImage src={viewer.avatar} alt="" draggable={false} className="h-full w-full object-cover" />
+              ) : (
+                viewer.name[0]?.toUpperCase()
+              )}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-[13px] font-medium text-text transition-colors group-hover:text-accent">{viewer.name}</span>
+              {connected && (
+                <span className="text-[11px] text-text-faint">
+                  {entries.length} watching
+                  {waiting > 0 && ` · ${waiting} waiting`}
+                </span>
+              )}
+            </span>
           </button>
+        ) : (
+          <span />
         )}
+        <TabBar tab={tab} onChange={setTab} watchingCount={0} />
       </div>
       <AlertBar />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* Overlay scrollbar: a native one would take width from the shelf's grid whenever an open tray makes it scroll.
+          Flex column rather than h-full: the popover only has a max-height, so h-full wouldn't resolve and the
+          content would grow past the footer instead of scrolling. */}
+      <OverlayScrollbar wrapperClassName="flex min-h-0 min-w-0 flex-1 flex-col" className="min-h-0 flex-1">
         {!connected ? (
           <ConnectionState />
         ) : tab === "watching" ? (
-          <ExpandingWatchingList format={format} />
+          <Shelf format={format} />
         ) : (
           <ActivityFeed />
         )}
-      </div>
+      </OverlayScrollbar>
       {connected && (
         <div className="flex items-center justify-end border-t border-border px-3.5 py-2">
           <button
@@ -188,6 +250,7 @@ export function AniListPopover() {
 export function AniListDrawer() {
   const { status, viewer, entries, selectedId, setPanel } = useAniList();
   const [tab, setTab] = useState<Tab>("watching");
+  const [term, setTerm] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, setPanel, false);
 
@@ -229,14 +292,17 @@ export function AniListDrawer() {
             </svg>
           </button>
         </div>
-        <div className="border-b border-border px-3 py-2">
+        <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
           <TabBar tab={tab} onChange={setTab} watchingCount={entries.length} />
+          {connected && <SearchBox value={term} onChange={setTerm} />}
         </div>
         <AlertBar />
         {!connected ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <ConnectionState />
           </div>
+        ) : term.trim() ? (
+          <SearchPane term={term.trim()} format={format} />
         ) : tab === "activity" ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <ActivityFeed />
@@ -248,27 +314,9 @@ export function AniListDrawer() {
             </div>
             <div className="min-h-0 overflow-y-auto">
               {selected ? (
-                <div key={selected.mediaId} className="flex flex-col">
-                  <div className="relative h-28 overflow-hidden bg-surface-raised">
-                    {selected.banner ? (
-                      <FadeImage src={selected.banner} alt="" draggable={false} className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="absolute inset-0 opacity-35" style={{ backgroundColor: selected.color ?? undefined }} />
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-surface to-transparent" />
-                  </div>
-                  {/* relative z-10 so the banner's fade overlay (positioned) doesn't paint over the poster. */}
-                  <div className="relative z-10 -mt-12 flex items-end gap-4 px-5">
-                    <Poster src={selected.cover} color={selected.color} className="h-[7.5rem] w-[5.25rem] shadow-lg shadow-black/40" />
-                    <div className="flex min-w-0 flex-col gap-1.5 pb-1">
-                      <h3 className="font-serif text-xl font-medium leading-tight tracking-tight text-text">{selected.title}</h3>
-                      <EntrySubline entry={selected} />
-                    </div>
-                  </div>
-                  <div className="px-5 pb-6 pt-5">
-                    <EntryEditor entry={selected} format={format} />
-                  </div>
-                </div>
+                <SeriesDetail key={selected.mediaId} mediaId={selected.mediaId} seed={selected} subline={<EntrySubline entry={selected} />}>
+                  <EntryEditor entry={selected} format={format} />
+                </SeriesDetail>
               ) : (
                 <p className="px-6 py-10 text-center text-sm text-text-muted">
                   {status === "ready" ? "Pick a series to edit it." : ""}

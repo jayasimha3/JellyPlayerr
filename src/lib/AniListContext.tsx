@@ -12,6 +12,7 @@ import {
   type AniListEntry,
   type AniListViewer,
   type EntryUpdate,
+  type ListStatus,
 } from "./anilist";
 import { getSettings } from "./settingsStore";
 
@@ -54,6 +55,8 @@ interface AniListContextValue {
   complete: (mediaId: number) => void;
   /** Score in the viewer's ScoreFormat; 0 clears it. */
   setScore: (mediaId: number, score: number) => void;
+  /** Moves any series (on the list or not) to a list status, adding it if needed, then reloads the watching list. */
+  setListStatus: (mediaId: number, status: ListStatus) => void;
   activity: ActivityState;
   /** Fetches the feed for a scope, keeping the current items on screen until the new ones arrive. */
   loadActivity: (scope: ActivityScope) => Promise<void>;
@@ -263,6 +266,21 @@ export function AniListProvider({ children }: { children: ReactNode }) {
     [applyJustCompleted, enqueueSave, patchEntry],
   );
 
+  const setListStatus = useCallback(
+    (mediaId: number, status: ListStatus) => {
+      // Anything but Watching leaves the watching list right away; adding to it needs the reload below for the media data.
+      if (status !== "CURRENT" && status !== "REPEATING") {
+        applyEntries(entriesRef.current.filter((e) => e.mediaId !== mediaId));
+        setSelectedId((cur) => (cur === mediaId ? null : cur));
+      }
+      enqueueSave(async () => {
+        await saveEntry(mediaId, { status });
+        await loadList(generationRef.current);
+      });
+    },
+    [applyEntries, enqueueSave, loadList],
+  );
+
   const value = useMemo<AniListContextValue>(
     () => ({
       status,
@@ -280,10 +298,11 @@ export function AniListProvider({ children }: { children: ReactNode }) {
       setProgress,
       complete,
       setScore,
+      setListStatus,
       activity,
       loadActivity,
     }),
-    [status, viewer, entries, alert, justCompleted, panel, selectedId, activity, refresh, setProgress, complete, setScore, loadActivity, applyJustCompleted],
+    [status, viewer, entries, alert, justCompleted, panel, selectedId, activity, refresh, setProgress, complete, setScore, setListStatus, loadActivity, applyJustCompleted],
   );
 
   return <AniListContext.Provider value={value}>{children}</AniListContext.Provider>;

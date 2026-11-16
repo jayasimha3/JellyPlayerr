@@ -74,7 +74,7 @@ export function getCalendarWeekRange(): { start: Date; end: Date } {
  * physical are the releases that put a copy in the user's library; cinema
  * is more of a "coming soon" heads-up and is the fallback).
  */
-function calendarDate(entry: RadarrCalendarEntry): string | undefined {
+export function calendarDate(entry: RadarrCalendarEntry): string | undefined {
   return entry.digitalRelease ?? entry.physicalRelease ?? entry.inCinemas;
 }
 

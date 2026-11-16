@@ -1,7 +1,5 @@
-import { useState } from "react";
 import { useAniList } from "../../lib/AniListContext";
 import { formatScore, type AniListEntry, type ScoreFormat } from "../../lib/anilist";
-import EntryEditor from "./EntryEditor";
 import ScoreInput from "./ScoreInput";
 import { EntrySubline, Poster, ProgressBar } from "./shared";
 
@@ -50,22 +48,11 @@ function PlusOne({ entry }: { entry: AniListEntry }) {
   );
 }
 
-function Row({
-  entry,
-  active,
-  onClick,
-  expanded,
-}: {
-  entry: AniListEntry;
-  active?: boolean;
-  onClick: () => void;
-  expanded?: boolean;
-}) {
+function Row({ entry, active, onClick }: { entry: AniListEntry; active?: boolean; onClick: () => void }) {
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-expanded={expanded}
       onClick={onClick}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -92,33 +79,7 @@ function EmptyWatching() {
   return <p className="px-4 py-8 text-center text-sm text-text-muted">Nothing is marked as watching on your AniList.</p>;
 }
 
-/** Popover version: each row expands in place to its editor. */
-export function ExpandingWatchingList({ format }: { format: ScoreFormat }) {
-  const { entries, justCompleted } = useAniList();
-  const [openId, setOpenId] = useState<number | null>(null);
-
-  return (
-    <div className="flex flex-col">
-      <JustCompletedCard format={format} />
-      {entries.length === 0 && !justCompleted && <EmptyWatching />}
-      {entries.map((entry) => {
-        const open = openId === entry.mediaId;
-        return (
-          <div key={entry.mediaId} className="border-b border-border last:border-b-0">
-            <Row entry={entry} expanded={open} onClick={() => setOpenId(open ? null : entry.mediaId)} />
-            {open && (
-              <div className="px-3.5 pb-4 pt-1">
-                <EntryEditor entry={entry} format={format} />
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Drawer version: the list only; the selected entry's editor lives in the detail pane. */
+/** Drawer's list; the selected entry's editor lives in the detail pane. (The popover uses Shelf.) */
 export function SelectableWatchingList({ format }: { format: ScoreFormat }) {
   const { entries, justCompleted, selectedId, select } = useAniList();
   return (
