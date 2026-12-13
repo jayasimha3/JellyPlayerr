@@ -1,0 +1,53 @@
+[package]
+name = "jellyplayerr"
+version = "1.1.4"
+description = "A dedicated Jellyfin client with arr stack integration"
+authors = ["ankit"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "jellyplayerr_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-libmpv = "0.3.2"
+tauri-plugin-window-state = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+keyring = "4"
+uuid = { version = "1", features = ["v4", "serde"] }
+# rustls-tls (not the default "default-tls"/OpenSSL) avoids pulling in a
+# system OpenSSL dependency on Windows, matching how the rest of this app's
+# deps stay dependency-light for packaging.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+# Raw Win32 for fullscreen_fix.rs's main-window subclass. Pinned to the
+# same 0.62 line tauri/tao/wry already lock, so this adds no second copy of
+# the crate.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
