@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and portable build
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Fails in seconds, not after the whole build, if the tag and the app
+      # version disagree.
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+          }
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # Also type-checks (tsc) and creates dist/, which Tauri's Rust macros
+      # need before cargo can compile the app.
+      - name: Type-check and build frontend
+        run: npm run build
+
+      # ~100 MB of DLLs that are not committed. tauri-build fails without them,
+      # so this has to come before any cargo step.
+      - name: Cache libmpv
+        id: libmpv
+        uses: actions/cache@v6
+        with:
+          path: src-tauri/lib
+          key: libmpv-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Download libmpv
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        run: npx tauri-plugin-libmpv-api setup-lib
+
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings -A clippy::too_many_arguments
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Portable build
+        run: ./src-tauri/build-portable.ps1
+
+      - name: Read version
+        id: version
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # Uploading the parent folder keeps the versioned
+      # JellyPlayerr-<version>-portable folder inside the downloaded zip.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: JellyPlayerr-${{ steps.version.outputs.version }}-portable
+          path: dist-portable/
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: JellyPlayerr-*-portable
+          merge-multiple: true
+          path: dist-portable
+
+      - name: Zip portable folder
+        run: |
+          cd dist-portable
+          zip -r "../JellyPlayerr-${GITHUB_REF_NAME#v}-portable.zip" .
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" JellyPlayerr-*-portable.zip
+          --repo "$GITHUB_REPOSITORY"
+          --title "JellyPlayerr ${GITHUB_REF_NAME#v}"
+          --generate-notes
+          --verify-tag
