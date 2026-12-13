@@ -1,6 +1,6 @@
 [package]
 name = "jellyplayerr"
-version = "1.1.6"
+version = "1.1.7"
 description = "A dedicated Jellyfin client with arr stack integration"
 authors = ["ankit"]
 edition = "2021"
@@ -33,6 +33,10 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # deps stay dependency-light for packaging.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+# For updater.rs: compare release versions, check and unpack the download.
+semver = "1"
+sha2 = "0.11"
+zip = { version = "4", default-features = false, features = ["deflate"] }
 
 # Raw Win32 for fullscreen_fix.rs's main-window subclass. Pinned to the
 # same 0.62 line tauri/tao/wry already lock, so this adds no second copy of

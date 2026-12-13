@@ -35,6 +35,7 @@
 - A ranked **watchlist** stored on your Jellyfin account, so it follows you between machines
 - Detail pages with cast, media info (resolution, codec, HDR, tracks) and Rotten Tomatoes and IMDb ratings via Seerr
 - Several saved servers, accent colors and options for what Home shows
+- **Check for updates** in Settings, which installs the latest GitHub release and restarts the app
 
 ### Manage (all optional)
 

@@ -13,6 +13,7 @@ mod settings;
 mod sonarr;
 mod subtitle_preview;
 mod taskbar;
+mod updater;
 // Windows-only (raw Win32); this app only targets Windows.
 mod fullscreen_fix;
 
@@ -42,6 +43,7 @@ pub fn run() {
         // window.
         .setup(|app| {
             fullscreen_fix::install(app.handle())?;
+            updater::clean_up();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -131,6 +133,8 @@ pub fn run() {
             taskbar::set_playback_progress,
             taskbar::clear_playback_progress,
             subtitle_preview::prepare_subtitle_preview,
+            updater::check_for_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

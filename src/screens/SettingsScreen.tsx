@@ -8,6 +8,7 @@ import ClientSettingsSection from "../components/settings/ClientSettingsSection"
 import ServerConnectionsSection from "../components/settings/ServerConnectionsSection";
 import AccountSection from "../components/settings/AccountSection";
 import IntegrationsSection from "../components/settings/IntegrationsSection";
+import UpdateChecker from "../components/settings/UpdateChecker";
 
 /**
  * Covers two distinct kinds of settings, kept clearly separated in the UI:
@@ -149,7 +150,7 @@ function AboutFooter() {
 
   return (
     <div className="mt-auto flex flex-col items-center gap-0.5 pt-10 text-center">
-      <p className="text-xs font-medium text-text-muted">JellyPlayerr{version ? ` v${version}` : ""}</p>
+      <UpdateChecker label={`JellyPlayerr${version ? ` v${version}` : ""}`} />
       <p className="text-xs text-text-faint">A dedicated Jellyfin client with arr stack integration.</p>
     </div>
   );
