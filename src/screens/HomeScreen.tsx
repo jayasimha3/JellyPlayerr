@@ -217,6 +217,7 @@ export default function HomeScreen() {
                     <ShelfRow title="Next Up" api={session.api} items={shelves.nextUp} aspect="wide" />
                   </div>
                 )}
+                {shelves.nextUp.length === 0 && <div className="hidden min-w-0 flex-1 lg:block" aria-hidden />}
                 {showWatchlist && (
                   <div className="page-reveal min-w-0 lg:w-[47rem] lg:flex-shrink-0">
                     <WatchlistHomePanel

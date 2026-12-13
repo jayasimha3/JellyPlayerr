@@ -1,5 +1,6 @@
 use tauri_plugin_window_state::StateFlags;
 
+mod anilist;
 mod arr_api;
 mod arr_config;
 mod credentials;
@@ -126,6 +127,7 @@ pub fn run() {
             prowlarr::prowlarr_get_indexer_status,
             prowlarr::prowlarr_test_indexer,
             prowlarr::prowlarr_test_all_indexers,
+            anilist::anilist_query,
             taskbar::set_playback_progress,
             taskbar::clear_playback_progress,
             subtitle_preview::prepare_subtitle_preview,

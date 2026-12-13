@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, HashRouter, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import { WatchlistProvider } from "./lib/WatchlistContext";
+import { AniListProvider } from "./lib/AniListContext";
 import { getSettings, applyAccentColor } from "./lib/settingsStore";
 import { hideSplash } from "./lib/splash";
 import TitleBar from "./components/TitleBar";
@@ -137,18 +138,20 @@ function App() {
   return (
     <AuthProvider>
       <WatchlistProvider>
-        <HashRouter>
-          <SplashRelease />
-          <TitleBar />
-          {/* Pushes every screen down below the fixed titlebar. PlayerScreen
-              positions its own fixed stage instead (below the titlebar while
-              windowed, full-window in fullscreen — see PlayerScreen.css). */}
-          <div className="app-content">
-            <ErrorBoundary>
-              <AppRoutes />
-            </ErrorBoundary>
-          </div>
-        </HashRouter>
+        <AniListProvider>
+          <HashRouter>
+            <SplashRelease />
+            <TitleBar />
+            {/* Pushes every screen down below the fixed titlebar. PlayerScreen
+                positions its own fixed stage instead (below the titlebar while
+                windowed, full-window in fullscreen — see PlayerScreen.css). */}
+            <div className="app-content">
+              <ErrorBoundary>
+                <AppRoutes />
+              </ErrorBoundary>
+            </div>
+          </HashRouter>
+        </AniListProvider>
       </WatchlistProvider>
     </AuthProvider>
   );

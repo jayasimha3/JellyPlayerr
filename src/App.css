@@ -156,6 +156,36 @@ body.player-active {
   animation: page-reveal 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
+/* Calendar month changes: the new month's rows fade in while drifting a few
+   px from the direction of travel. Fill mode is `backwards` so no transform
+   lingers on the wrapper afterwards (same reason as .page-reveal). */
+@keyframes cal-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes cal-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@keyframes cal-fade {
+  from {
+    opacity: 0;
+  }
+}
+.cal-slide-next {
+  animation: cal-slide-next 260ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+.cal-slide-prev {
+  animation: cal-slide-prev 260ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+.cal-fade {
+  animation: cal-fade 240ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
 .fade-image {
   transition: opacity 280ms ease-out;
 }
@@ -471,6 +501,41 @@ body.player-active {
   }
 }
 
+/* AniList popover and slide-over panel (Home). The popover drops in from its
+   button; the drawer slides in from the right over a fading scrim. */
+@keyframes anilist-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes anilist-drawer-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
+  }
+}
+
+@keyframes anilist-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.anilist-popover {
+  transform-origin: top right;
+  animation: anilist-popover-in 160ms ease-out backwards;
+}
+
+.anilist-drawer {
+  animation: anilist-drawer-in 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.anilist-scrim {
+  animation: anilist-scrim-in 200ms ease-out backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Listed with [data-shown] too, or that rule's higher specificity
      would keep its transitions here. */
@@ -485,6 +550,11 @@ body.player-active {
   .search-unfurl-input,
   .search-unfurl[data-open="true"] .search-unfurl-input {
     transition: none;
+  }
+  .anilist-popover,
+  .anilist-drawer,
+  .anilist-scrim {
+    animation: none;
   }
   /* Still lift and press, just without the movement in between. */
   .media-card-art,
@@ -505,7 +575,10 @@ body.player-active {
   .modal-closing .modal-panel {
     animation-duration: 1ms;
   }
-  .page-reveal {
+  .page-reveal,
+  .cal-fade,
+  .cal-slide-next,
+  .cal-slide-prev {
     animation: none;
   }
   .fade-image {
