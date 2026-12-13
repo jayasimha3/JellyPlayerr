@@ -5,8 +5,6 @@
 # Regenerate the SVG, then the Tauri icon set, from this folder:
 #   python make-icon.py
 #   npx tauri icon src-tauri/icons/source/jellyplayerr-icon.svg   (from the repo root)
-#
-# The geometry matches iris-icon-options.py (the options page these colors were picked from).
 import math
 
 TRI_R = 215          # circumradius of the sharp triangle the blade edges run along

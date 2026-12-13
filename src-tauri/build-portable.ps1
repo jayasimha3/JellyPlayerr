@@ -1,7 +1,6 @@
 # Builds a portable (no-installer) folder build of JellyPlayerr.
 #
 # Usage (from repo root or src-tauri):
-#   . .\src-tauri\dev-env.ps1        # pins the working MSVC toolchain on this machine
 #   .\src-tauri\build-portable.ps1   # builds release + assembles the portable folder
 #
 # Output: dist-portable/JellyPlayerr-<version>-portable/
@@ -11,13 +10,15 @@
 #
 # This mirrors the relative layout Tauri's NSIS installer produces (exe +
 # resources/lib next to it) — see "resources" in src-tauri/tauri.conf.json.
-# Skips dev-env.ps1 if CC is already pinned (e.g. re-running in the same shell).
+# If a local, untracked src-tauri/dev-env.ps1 exists (machine-specific MSVC
+# toolchain pins), it is run first, unless CC is already set.
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $tauriDir = Join-Path $repoRoot "src-tauri"
 
-if (-not $env:CC) {
-    . (Join-Path $tauriDir "dev-env.ps1")
+$devEnv = Join-Path $tauriDir "dev-env.ps1"
+if (-not $env:CC -and (Test-Path $devEnv)) {
+    . $devEnv
 }
 
 # $ErrorActionPreference stays at its default here: "tauri build" writes

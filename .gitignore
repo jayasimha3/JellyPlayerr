@@ -14,6 +14,9 @@ dist-portable
 *.local
 Feature Notes.md
 
+# Machine-specific MSVC toolchain pins (optional, used by build-portable.ps1)
+src-tauri/dev-env.ps1
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

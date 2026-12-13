@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { Navigate, Route, HashRouter, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import { WatchlistProvider } from "./lib/WatchlistContext";
@@ -27,10 +27,6 @@ import RadarrActivityScreen from "./screens/RadarrActivityScreen";
 import RequestsScreen from "./screens/RequestsScreen";
 import MaintenanceScreen from "./screens/MaintenanceScreen";
 import "./App.css";
-
-// Dev-only: import.meta.env.DEV is statically false in production builds, so
-// the dynamic import is dead code there and the screen never ships.
-const MpvSpikeScreen = import.meta.env.DEV ? lazy(() => import("./screens/MpvSpikeScreen")) : null;
 
 /**
  * Auth gate plus the persistent app chrome, combined into one layout route
@@ -62,21 +58,6 @@ function SplashRelease() {
 function AppRoutes() {
   return (
     <Routes>
-      {/* Standing diagnostic route from the Phase 3 libmpv embedding spike —
-          no auth gate, not part of normal navigation, but kept (rather than
-          deleted) as a quick way to re-verify the plugin/DLL setup directly
-          against an arbitrary URL if PlayerScreen ever misbehaves. Dev
-          builds only. */}
-      {MpvSpikeScreen && (
-        <Route
-          path="/mpv-spike"
-          element={
-            <Suspense fallback={null}>
-              <MpvSpikeScreen />
-            </Suspense>
-          }
-        />
-      )}
       <Route path="/servers" element={<ServerGate />} />
       {/* Connecting a server is now the login screen's own first step. */}
       <Route path="/connect" element={<Navigate to="/login" replace />} />
