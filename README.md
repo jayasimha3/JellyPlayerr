@@ -81,7 +81,7 @@ JellyPlayerr is developed and tested on Windows. You need a Jellyfin server to c
 - Visual Studio Build Tools with the **Desktop development with C++** workload
 - The WebView2 runtime (preinstalled on Windows 11)
 
-For Linux builds, follow the [documentation](https://v2.tauri.app/start/prerequisites/#linux) for your distribution. You should also make sure `npm`, `node`, and `libmpv-dev` are installed in addition to what's listed.
+For Linux builds, follow the [documentation](https://v2.tauri.app/start/prerequisites/#linux) for your distribution. You should also make sure `npm`, `node`, and `libmpv-dev` (or `mpv` if not on Ubuntu) are installed in addition to what's listed.
 
 ### Run from source
 
@@ -107,6 +107,8 @@ npm run tauri build                # NSIS installer in src-tauri/target/release/
 
 <details>
 <summary><b>Troubleshooting: <code>LNK1104: cannot open file 'msvcrt.lib'</code> or missing <code>excpt.h</code></b></summary>
+
+*Windows Only*
 
 This happens when an incomplete Visual Studio install shadows a working one. Repair or remove the incomplete install, or build from the **x64 Native Tools Command Prompt** of the working one.
 
