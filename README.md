@@ -81,7 +81,7 @@ JellyPlayerr is developed and tested on Windows. You need a Jellyfin server to c
 - Visual Studio Build Tools with the **Desktop development with C++** workload
 - The WebView2 runtime (preinstalled on Windows 11)
 
-For Linux builds, follow the [documentation](https://v2.tauri.app/start/prerequisites/#linux) for your distribution. You should also make sure `npm`, `node`, and `mpv` are installed in addition to what's listed.
+For Linux builds, follow the [documentation](https://v2.tauri.app/start/prerequisites/#linux) for your distribution. You should also make sure `npm`, `node`, and `libmpv-dev` are installed in addition to what's listed.
 
 ### Run from source
 
