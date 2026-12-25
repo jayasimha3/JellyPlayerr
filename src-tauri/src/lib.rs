@@ -47,7 +47,7 @@ pub fn run() {
         // window.
         .setup(|_app| {
             #[cfg(windows)]
-            fullscreen_fix::install(app.handle())?;
+            fullscreen_fix::install(_app.handle())?;
             updater::clean_up();
             Ok(())
         })
