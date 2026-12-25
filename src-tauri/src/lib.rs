@@ -45,7 +45,7 @@ pub fn run() {
         // Lets the undecorated window go fullscreen while maximized — see
         // fullscreen_fix.rs. setup runs on the main thread, which owns the
         // window.
-        .setup(|app| {
+        .setup(|_app| {
             #[cfg(windows)]
             fullscreen_fix::install(app.handle())?;
             updater::clean_up();
