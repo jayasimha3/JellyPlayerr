@@ -14,7 +14,8 @@ mod sonarr;
 mod subtitle_preview;
 mod taskbar;
 mod updater;
-// Windows-only (raw Win32); this app only targets Windows.
+// Windows-only (raw Win32)
+#[cfg(windows)]
 mod fullscreen_fix;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -34,7 +35,10 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
-                    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::VISIBLE,
+                    StateFlags::SIZE
+                        | StateFlags::POSITION
+                        | StateFlags::MAXIMIZED
+                        | StateFlags::VISIBLE,
                 )
                 .build(),
         )
@@ -42,6 +46,7 @@ pub fn run() {
         // fullscreen_fix.rs. setup runs on the main thread, which owns the
         // window.
         .setup(|app| {
+            #[cfg(windows)]
             fullscreen_fix::install(app.handle())?;
             updater::clean_up();
             Ok(())
